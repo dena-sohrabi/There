@@ -1,5 +1,3 @@
-import CoreLocation
-import MapKit
 import SwiftUI
 
 struct EditTimeZoneView: View {
@@ -16,22 +14,19 @@ struct EditTimeZoneView: View {
     @State var isShowingPopover = false
     @State var countryEmoji = ""
 
-    @State var showingXAccountInput = false
-    @State var showingTGAccountInput = false
-
     @State var isLoading = true
     @State var errorMessage: String?
+    /// The photo as it was loaded, to tell whether the user changed it
+    @State var loadedImage: NSImage?
 
     var body: some View {
         VStack(alignment: .center, spacing: 0) {
             if isLoading {
                 ProgressView()
-            } else if let entry = entry {
+            } else if entry != nil {
                 IconSection(
                     image: $image,
-                    countryEmoji: $countryEmoji,
-                    showingXAccountInput: $showingXAccountInput,
-                    showingTGAccountInput: $showingTGAccountInput
+                    countryEmoji: $countryEmoji
                 )
 
                 FormSection(
@@ -42,8 +37,6 @@ struct EditTimeZoneView: View {
                     searchCompleter: searchCompleter,
                     countryEmoji: $countryEmoji,
                     image: $image,
-                    showingTGAccountInput: $showingTGAccountInput,
-                    showingXAccountInput: $showingXAccountInput,
                     isEditing: true,
                     saveEntry: saveEntry
                 )
@@ -69,33 +62,38 @@ struct EditTimeZoneView: View {
     }
 
     private func loadEntry() async {
-        isLoading = true
+        await MainActor.run {
+            isLoading = true
+        }
         do {
-            try await database.reader.read { db in
-                if let id = entryId {
-                    let fetchedEntry = try Entry.fetchOne(db, id: id)
-                    self.entry = fetchedEntry
-                    if let entry = fetchedEntry {
-                        self.name = entry.name
-                        self.city = entry.city
-                        self.selectedTimeZone = TimeZone(identifier: entry.timezoneIdentifier)
-                        self.countryEmoji = entry.flag ?? ""
-                        if entry.photoData != nil, let imageURL = URL(string: entry.photoData!) {
-                            if let imageData = try? Data(contentsOf: imageURL) {
-                                self.image = NSImage(data: imageData)
-                            } else {
-                                print("Failed to load image data from URL: \(imageURL)")
-                            }
-                        } else {
-                            self.image = nil
-                        }
-                    }
+            let fetchedEntry: Entry?
+            if let id = entryId {
+                fetchedEntry = try await database.entry(id: id)
+            } else {
+                fetchedEntry = nil
+            }
+            let photo = fetchedEntry?.photoData.flatMap { database.imageStore.image(for: $0) }
+
+            await MainActor.run {
+                entry = fetchedEntry
+
+                if let entry = fetchedEntry {
+                    name = entry.name
+                    city = entry.city
+                    selectedTimeZone = TimeZone(identifier: entry.timezoneIdentifier)
+                    countryEmoji = entry.flag ?? ""
                 }
+
+                image = photo
+                loadedImage = photo
+                isLoading = false
             }
         } catch {
-            errorMessage = "Failed to load entry: \(error.localizedDescription)"
+            await MainActor.run {
+                errorMessage = "Failed to load entry: \(error.localizedDescription)"
+                isLoading = false
+            }
         }
-        isLoading = false
     }
 }
 

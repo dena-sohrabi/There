@@ -1,21 +1,20 @@
 import AppKit
-import GRDB
-import PostHog
+import Combine
 import SwiftUI
 
 struct MainView: View {
     @StateObject private var fetcher = Fetcher()
     @State private var sortOrder: SortOrder = .timeAscending
-    @State private var sortedEntries: [Entry] = []
     @Environment(\.database) var database: AppDatabase
-    @EnvironmentObject var appState: AppState
     @EnvironmentObject var router: Router
     @State private var currentDate = Date()
     @State private var isAtBottom: Bool = false
     @State private var showSlider: Bool = false
     @State var timeOffset: Double = 0
+    @EnvironmentObject var appState: AppState
 
     var body: some View {
+        let sortedEntries = self.sortedEntries
         VStack(alignment: sortedEntries.isEmpty ? .center : .leading, spacing: 2) {
             if sortedEntries.isEmpty {
                 Spacer()
@@ -25,7 +24,7 @@ struct MainView: View {
                 ScrollView(.vertical) {
                     LazyVStack(spacing: 0) {
                         ForEach(sortedEntries) { entry in
-                            EntryRow(entry: entry, timeOffset: $timeOffset)
+                            EntryRow(entry: entry, currentDate: currentDate, timeOffset: $timeOffset)
                                 .contextMenu {
                                     Button("Edit") {
                                         router.setActiveRoute(to: .editTimeZone(entryId: entry.id))
@@ -41,10 +40,10 @@ struct MainView: View {
                         Color.clear
                             .frame(height: 2)
                             .onAppear {
-                                isAtBottom = false
+                                isAtBottom = true
                             }
                             .onDisappear {
-                                isAtBottom = true
+                                isAtBottom = false
                             }
                     }
                     .padding(.horizontal, 6)
@@ -63,38 +62,60 @@ struct MainView: View {
         }
         .frame(maxHeight: .infinity)
         .padding(.top, 6)
-        .onAppear {
-            sortEntries()
+        .task {
+            // Times show hours and minutes, so tick on each minute boundary
+            while !Task.isCancelled {
+                currentDate = Date()
+                let secondsIntoMinute = currentDate.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 60)
+                try? await Task.sleep(for: .seconds(60 - secondsIntoMinute))
+            }
         }
-        .onChange(of: sortOrder) { _ in
-            sortEntries()
+        .onReceive(appState.$menuBarViewIsPresented) { isPresented in
+            if isPresented {
+                currentDate = Date()
+            }
         }
-        .onChange(of: fetcher.entries) { _ in
-            sortEntries()
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)) { _ in
+            currentDate = Date()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
+            currentDate = Date()
         }
         .task {
-            let id = PostHogSDK.shared.getAnonymousId()
-            PostHogSDK.shared.identify(id, userProperties: ["email": UserDefaults.standard.string(forKey: "userEmail") ?? ""])
+            Analytics.identify(userProperties: ["email": UserDefaults.standard.string(forKey: "userEmail") ?? ""])
         }
-
     }
 
-    private func sortEntries() {
+    private var sortedEntries: [Entry] {
+        // Compute each entry's offset once instead of on every comparison
+        let now = Date()
+        let entries = fetcher.entries.map { (entry: $0, offset: $0.timeDifferenceMinutes(at: now)) }
+
+        let sorted: [(entry: Entry, offset: Int)]
         switch sortOrder {
         case .timeAscending:
-            sortedEntries = fetcher.entries.sorted { $0.timeDifference.hours < $1.timeDifference.hours }
+            sorted = entries.sorted {
+                if $0.offset == $1.offset {
+                    return $0.entry.name.localizedCaseInsensitiveCompare($1.entry.name) == .orderedAscending
+                }
+                return $0.offset < $1.offset
+            }
         case .timeDescending:
-            sortedEntries = fetcher.entries.sorted { $0.timeDifference.hours > $1.timeDifference.hours }
+            sorted = entries.sorted {
+                if $0.offset == $1.offset {
+                    return $0.entry.name.localizedCaseInsensitiveCompare($1.entry.name) == .orderedDescending
+                }
+                return $0.offset > $1.offset
+            }
         }
+        return sorted.map(\.entry)
     }
 
     private func deleteEntry(_ entry: Entry) {
+        guard let entryId = entry.id else { return }
         Task {
             do {
-                try await database.dbWriter.write { db in
-                    let fetchedEntry = try Entry.fetchOne(db, id: entry.id)
-                    try fetchedEntry?.delete(db)
-                }
+                try await database.deleteEntry(id: entryId)
             } catch {
                 print("Can't delete entry \(error)")
             }
@@ -152,29 +173,7 @@ struct EntryTimeSlider: View {
     }
 
     private func formattedTime() -> String {
-        let calendar = Calendar.current
-        let now = Date()
-
-        let formatter = DateFormatter()
-
-        // Get the system's locale
-        let locale = Locale.current
-
-        // Create a template that includes both 24-hour and 12-hour formats
-        let template = "j:mm"
-
-        // Generate the best format for the current locale
-        if let formatString = DateFormatter.dateFormat(fromTemplate: template, options: 0, locale: locale) {
-            formatter.dateFormat = formatString
-        } else {
-            // Fallback to a default format if generation fails
-            formatter.timeStyle = .short
-        }
-
-        formatter.locale = locale
-        let offsetDate = Date().addingTimeInterval(timeOffset * 3600)
-
-        return formatter.string(from: offsetDate)
+        TimeFormatting.shortTime(Date().addingTimeInterval(timeOffset * 3600))
     }
 
     private func performHapticFeedback() {

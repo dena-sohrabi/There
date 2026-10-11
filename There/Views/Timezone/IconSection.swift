@@ -3,11 +3,6 @@ import SwiftUI
 struct IconSection: View {
     @Binding var image: NSImage?
     @Binding var countryEmoji: String
-    @Binding var showingXAccountInput: Bool
-    @Binding var showingTGAccountInput: Bool
-
-    @State private var xHovered = false
-    @State private var tgHovered = false
 
     var body: some View {
         VStack {
@@ -16,29 +11,6 @@ struct IconSection: View {
                 countryEmoji: $countryEmoji
             )
             .padding(.bottom, 6)
-        }
-    }
-}
-
-struct SocialMediaButton: View {
-    let imageName: String
-    @Binding var isHovered: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(imageName)
-                .resizable()
-                .frame(width: 18, height: 18)
-                .clipShape(Circle())
-        }
-        .buttonStyle(PlainButtonStyle())
-        .scaleEffect(isHovered ? 1.1 : 1)
-        .shadow(color: isHovered ? .black.opacity(0.2) : .clear, radius: 4, x: 0, y: 4)
-        .onHover { hovering in
-            withAnimation {
-                isHovered = hovering
-            }
         }
     }
 }
@@ -63,9 +35,12 @@ struct SocialMediaInput: View {
 
                             if !Task.isCancelled {
                                 do {
-                                    let imageUrl = "https://unavatar.io/\(platform.lowercased())/\(value.lowercased())"
+                                    let handle = value.lowercased().addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
+                                    let imageUrl = "https://unavatar.io/\(platform.lowercased())/\(handle)"
                                     let fetchedImage = try await simpleImageFetch(from: imageUrl)
                                     await MainActor.run {
+                                        // Ignore the answer when the username changed meanwhile
+                                        guard username == value else { return }
                                         self.image = NSImage(data: fetchedImage)
                                     }
                                 } catch {
@@ -87,11 +62,10 @@ struct SocialMediaInput: View {
 
         let (data, response) = try await URLSession.shared.data(from: url)
 
-        guard let httpResponse = response as? HTTPURLResponse else {
+        guard response is HTTPURLResponse else {
             throw URLError(.badServerResponse)
         }
 
-        image = NSImage(data: data)
         return data
     }
 }

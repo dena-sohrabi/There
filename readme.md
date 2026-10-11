@@ -23,7 +23,7 @@ brew install --cask there
 We want to keep the app as simple as possible. But here are the things we're considering for future versions:
 
 - [ ] Widgets
-- [ ] Time slider to view future/past times
+- [x] Time slider to view future/past times
 - [ ] Auto-update
 - [ ] Apple Script API for third-party integrations i.e. Raycast
 

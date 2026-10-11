@@ -1,22 +1,19 @@
-import PostHog
 import SwiftUI
-import UserNotifications
 
 struct FormSection: View {
     @Binding var name: String
     @Binding var city: String
     @Binding var selectedTimeZone: TimeZone?
     @Binding var isShowingPopover: Bool
-    @StateObject var searchCompleter: SearchCompleter
+    @ObservedObject var searchCompleter: SearchCompleter
     @Binding var countryEmoji: String
     @Binding var image: NSImage?
-    @Binding var showingTGAccountInput: Bool
-    @Binding var showingXAccountInput: Bool
     @State var showError: Bool = false
-    @State private var username = ""
-    @State private var debounceTask: Task<Void, Never>?
     var isEditing: Bool = false
     let saveEntry: () -> Void
+    private var isValid: Bool {
+        !city.isEmpty && selectedTimeZone != nil
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -24,8 +21,8 @@ struct FormSection: View {
             Input(text: $name, placeholder: "eg. Dena or London Office")
                 .padding(.bottom, 6)
                 .onSubmit {
-                    if !city.isEmpty {
-                        PostHogSDK.shared.capture("timezone_added")
+                    if isValid {
+                        Analytics.capture("timezone_added")
                         saveEntry()
                     } else {
                         withAnimation(.easeIn(duration: 0.1)) {
@@ -68,7 +65,7 @@ struct FormSection: View {
             }
 
             if showError {
-                Text("please select a Location")
+                Text("Please select a location and timezone")
                     .font(.caption)
                     .foregroundColor(.red)
                     .fontWeight(.medium)
@@ -76,9 +73,9 @@ struct FormSection: View {
             }
 
             PrimaryButton(title: isEditing ? "Update" : "Add", action: {
-                if !city.isEmpty {
+                if isValid {
                     saveEntry()
-                    PostHogSDK.shared.capture("timezone_added")
+                    Analytics.capture("timezone_added")
                 } else {
                     withAnimation(.easeIn(duration: 0.1)) {
                         showError = true
@@ -86,8 +83,8 @@ struct FormSection: View {
                 }
 
             })
-            .disabled(city.isEmpty)
-            .opacity(city.isEmpty ? 0.6 : 1)
+            .disabled(!isValid)
+            .opacity(isValid ? 1 : 0.6)
             .padding(.top, 8)
         }
     }

@@ -5,7 +5,6 @@ struct EntryIcon: View {
     let entry: Entry
     @Environment(\.colorScheme) var scheme
     @Environment(\.database) var database
-    @State private var useClockIcon: Bool = false
 
     var backgroundColor: Color {
         if scheme == .dark {
@@ -19,7 +18,7 @@ struct EntryIcon: View {
         Group {
             if let data = entry.photoData, !data.isEmpty {
                 photoIcon(data: data)
-            } else if let flag = entry.flag {
+            } else if entry.flag != nil {
                 placeIcon
             } else {
                 defaultIcon
@@ -29,7 +28,7 @@ struct EntryIcon: View {
             timeIcon
         }
         .onAppear {
-            if entry.flag == nil || entry.flag!.isEmpty {
+            if entry.flag?.isEmpty ?? true {
                 searchForFlag()
             }
         }
@@ -53,23 +52,12 @@ struct EntryIcon: View {
 
     private func photoIcon(data: String) -> some View {
         Group {
-            if let url = URL(string: data) {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case let .success(image):
-                        image
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
-                            .frame(width: 45, height: 45)
-                            .clipShape(Circle())
-                    case .failure:
-                        defaultIcon
-                    case .empty:
-                        ProgressView()
-                    @unknown default:
-                        defaultIcon
-                    }
-                }
+            if let image = database.imageStore.image(for: data) {
+                Image(nsImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: 45, height: 45)
+                    .clipShape(Circle())
             } else {
                 defaultIcon
             }
@@ -106,18 +94,25 @@ struct EntryIcon: View {
             .padding(.trailing, -3)
     }
 
+    /// Entries whose flag was already looked up since launch
+    private static var flagLookups = Set<Int64>()
+
     func searchForFlag() {
+        // Abbreviations and UTC offsets are not places, so they have no flag.
+        // Look up everything else once: the row appears over and over.
+        guard let entryId = entry.id,
+              !TimeZoneSearchIndex.isAbbreviationOrOffset(entry.city),
+              Self.flagLookups.insert(entryId).inserted else {
+            return
+        }
+
         let geocoder = CLGeocoder()
         geocoder.geocodeAddressString(entry.city) { placemarks, _ in
-            if let placemark = placemarks?.first, let timezone = placemark.timeZone {
+            if let placemark = placemarks?.first, placemark.timeZone != nil {
+                let countryEmoji = Utils.shared.getCountryEmoji(for: placemark.isoCountryCode ?? "")
                 Task {
                     do {
-                        try await database.dbWriter.write { db in
-                            var entry = try Entry.fetchOne(db, id: entry.id)
-                            let countryEmoji = Utils.shared.getCountryEmoji(for: placemark.isoCountryCode ?? "")
-                            entry?.flag = countryEmoji.isEmpty ? "🌍" : countryEmoji
-                            try entry?.update(db)
-                        }
+                        try await database.setFlag(countryEmoji.isEmpty ? "🌍" : countryEmoji, forEntryId: entryId)
                     } catch {
                         print("Can't find flag \(error)")
                     }

@@ -7,9 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		C23158B2D9ABACC50C24DCC2 /* GRDB in Frameworks */ = {isa = PBXBuildFile; productRef = 6F4410994B7CE195A1713263 /* GRDB */; };
 		C3560CD82C9AADBA009C7EBA /* PostHog in Frameworks */ = {isa = PBXBuildFile; productRef = C3560CD72C9AADBA009C7EBA /* PostHog */; };
 		C357E5D12C877376003F9943 /* MenuBarExtraAccess in Frameworks */ = {isa = PBXBuildFile; productRef = C357E5D02C877376003F9943 /* MenuBarExtraAccess */; };
-		C38562332C8719CB00858D54 /* GRDB in Frameworks */ = {isa = PBXBuildFile; productRef = C38562322C8719CB00858D54 /* GRDB */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -35,33 +35,9 @@
 		C325D0EF2C85A9600049EFC8 /* ThereUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ThereUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
-/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-		C398A8592C89D62E00891388 /* Exceptions for "There" folder in "There" target */ = {
-			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
-			membershipExceptions = (
-				"Views/CLAuthorizationStatus+Description.swift ",
-			);
-			target = C325D0D32C85A95F0049EFC8 /* There */;
-		};
-/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
-
-/* Begin PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet section */
-		C398A85A2C89D62E00891388 /* Exceptions for "There" folder in "Compile Sources" phase from "There" target */ = {
-			isa = PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet;
-			buildPhase = C325D0D02C85A95F0049EFC8 /* Sources */;
-			membershipExceptions = (
-				"Views/CLAuthorizationStatus+Description.swift ",
-			);
-		};
-/* End PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet section */
-
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		C325D0D62C85A95F0049EFC8 /* There */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (
-				C398A8592C89D62E00891388 /* Exceptions for "There" folder in "There" target */,
-				C398A85A2C89D62E00891388 /* Exceptions for "There" folder in "Compile Sources" phase from "There" target */,
-			);
 			path = There;
 			sourceTree = "<group>";
 		};
@@ -82,7 +58,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				C38562332C8719CB00858D54 /* GRDB in Frameworks */,
+				C23158B2D9ABACC50C24DCC2 /* GRDB in Frameworks */,
 				C3560CD82C9AADBA009C7EBA /* PostHog in Frameworks */,
 				C357E5D12C877376003F9943 /* MenuBarExtraAccess in Frameworks */,
 			);
@@ -153,7 +129,7 @@
 			);
 			name = There;
 			packageProductDependencies = (
-				C38562322C8719CB00858D54 /* GRDB */,
+				6F4410994B7CE195A1713263 /* GRDB */,
 				C357E5D02C877376003F9943 /* MenuBarExtraAccess */,
 				C3560CD72C9AADBA009C7EBA /* PostHog */,
 			);
@@ -240,10 +216,10 @@
 			mainGroup = C325D0CB2C85A95F0049EFC8;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				C38562312C8719CB00858D54 /* XCLocalSwiftPackageReference "../../Downloads/GRDB.swift-master" */,
-				C357E5CF2C877376003F9943 /* XCLocalSwiftPackageReference "../../Downloads/MenuBarExtraAccess-main" */,
-				C3560CD32C9AACFB009C7EBA /* XCLocalSwiftPackageReference "../../Downloads/posthog-ios-main" */,
+				C357E5CF2C877376003F9943 /* XCRemoteSwiftPackageReference "MenuBarExtraAccess" */,
+				C3560CD32C9AACFB009C7EBA /* XCRemoteSwiftPackageReference "posthog-ios" */,
 				CD8311052C99A18A008EEF3A /* XCRemoteSwiftPackageReference "Sparkle" */,
+				B724794F2E5B059900749016 /* XCRemoteSwiftPackageReference "GRDB" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = C325D0D52C85A95F0049EFC8 /* Products */;
@@ -654,22 +630,31 @@
 		};
 /* End XCConfigurationList section */
 
-/* Begin XCLocalSwiftPackageReference section */
-		C3560CD32C9AACFB009C7EBA /* XCLocalSwiftPackageReference "../../Downloads/posthog-ios-main" */ = {
-			isa = XCLocalSwiftPackageReference;
-			relativePath = "../../Downloads/posthog-ios-main";
-		};
-		C357E5CF2C877376003F9943 /* XCLocalSwiftPackageReference "../../Downloads/MenuBarExtraAccess-main" */ = {
-			isa = XCLocalSwiftPackageReference;
-			relativePath = "../../Downloads/MenuBarExtraAccess-main";
-		};
-		C38562312C8719CB00858D54 /* XCLocalSwiftPackageReference "../../Downloads/GRDB.swift-master" */ = {
-			isa = XCLocalSwiftPackageReference;
-			relativePath = "../../Downloads/GRDB.swift-master";
-		};
-/* End XCLocalSwiftPackageReference section */
-
 /* Begin XCRemoteSwiftPackageReference section */
+		B724794F2E5B059900749016 /* XCRemoteSwiftPackageReference "GRDB" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/groue/GRDB.swift";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 7.0.0;
+			};
+		};
+		C3560CD32C9AACFB009C7EBA /* XCRemoteSwiftPackageReference "posthog-ios" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/PostHog/posthog-ios";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 3.0.0;
+			};
+		};
+		C357E5CF2C877376003F9943 /* XCRemoteSwiftPackageReference "MenuBarExtraAccess" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/orchetect/MenuBarExtraAccess";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.2.2;
+			};
+		};
 		CD8311052C99A18A008EEF3A /* XCRemoteSwiftPackageReference "Sparkle" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/sparkle-project/Sparkle";
@@ -681,18 +666,20 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		6F4410994B7CE195A1713263 /* GRDB */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B724794F2E5B059900749016 /* XCRemoteSwiftPackageReference "GRDB" */;
+			productName = GRDB;
+		};
 		C3560CD72C9AADBA009C7EBA /* PostHog */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = C3560CD32C9AACFB009C7EBA /* XCLocalSwiftPackageReference "../../Downloads/posthog-ios-main" */;
+			package = C3560CD32C9AACFB009C7EBA /* XCRemoteSwiftPackageReference "posthog-ios" */;
 			productName = PostHog;
 		};
 		C357E5D02C877376003F9943 /* MenuBarExtraAccess */ = {
 			isa = XCSwiftPackageProductDependency;
+			package = C357E5CF2C877376003F9943 /* XCRemoteSwiftPackageReference "MenuBarExtraAccess" */;
 			productName = MenuBarExtraAccess;
-		};
-		C38562322C8719CB00858D54 /* GRDB */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = GRDB;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

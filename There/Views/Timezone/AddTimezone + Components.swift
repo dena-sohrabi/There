@@ -1,5 +1,5 @@
 import AppKit
-import MapKit
+import CoreLocation
 import SwiftUI
 
 // MARK: - IconView
@@ -9,7 +9,6 @@ struct IconView: View {
     @Binding var countryEmoji: String
 
     @State private var showPopover = false
-    @State private var isDropTargeted = false
     @State private var showingXAccountInput = false
     @State private var showingTGAccountInput = false
     @State private var username = ""
@@ -98,19 +97,6 @@ struct IconView: View {
             }.buttonStyle(.link).padding(.horizontal, 2)
         }
     }
-
-    private func handleDrop(providers: [NSItemProvider]) -> Bool {
-        guard let provider = providers.first else { return false }
-
-        provider.loadObject(ofClass: NSImage.self) { object, _ in
-            if let image = object as? NSImage {
-                DispatchQueue.main.async {
-                    self.image = image
-                }
-            }
-        }
-        return true
-    }
 }
 
 struct CitySearchResultRow: View, Equatable {
@@ -121,7 +107,7 @@ struct CitySearchResultRow: View, Equatable {
             VStack(alignment: .leading) {
                 Text(result.title)
 
-                Text(result.subtitle ?? "")
+                Text(result.subtitle)
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
@@ -164,8 +150,9 @@ struct CitySearchResults: View {
                 .padding(.vertical)
 
             ScrollViewReader { proxy in
-                List(searchCompleter.results.indices, id: \.self) { index in
-                    let result = searchCompleter.results[index]
+                List(Array(searchCompleter.results.enumerated()), id: \.element.id) { item in
+                    let index = item.offset
+                    let result = item.element
 
                     Button(action: {
                         self.selectCity(result)
@@ -177,6 +164,9 @@ struct CitySearchResults: View {
                     .id(index)
                 }
                 .listStyle(PlainListStyle())
+                .onChange(of: searchCompleter.queryFragment) { _ in
+                    selectedIndex = -1
+                }
                 .onChange(of: selectedIndex) { newValue in
                     if newValue >= 0 {
                         // This handles all scrolling scenarios, including scrolling to the bottom
@@ -195,22 +185,16 @@ struct CitySearchResults: View {
         .frame(width: 300, height: 400)
     }
 
-    private func handleKeyEvent(_ event: NSEvent) -> Bool {
-        switch event.keyCode {
-        case 126: // Up arrow
-            moveSelection(direction: .up)
-            return true
-        case 125: // Down arrow
-            moveSelection(direction: .down)
-            return true
-        case 36: // Return key
+    private func handleKeyEvent(_ direction: KeyboardNavigationDirection) -> Bool {
+        switch direction {
+        case .up, .down:
+            moveSelection(direction: direction)
+        case .enter:
             if selectedIndex >= 0 && selectedIndex < searchCompleter.results.count {
                 selectCity(searchCompleter.results[selectedIndex])
             }
-            return true
-        default:
-            return false
         }
+        return true
     }
 
     private func moveSelection(direction: KeyboardNavigationDirection) {
@@ -241,7 +225,7 @@ struct CitySearchResults: View {
                 selectedIndex = -1
             }
         case .enter:
-            // Enter key handling is done elsewhere
+            // Enter key handling is done in handleKeyEvent
             break
         }
     }
@@ -249,34 +233,31 @@ struct CitySearchResults: View {
     private func selectCity(_ result: TimeZoneSearchResult) {
         switch result.type {
         case .city:
-            selectedCity = "\(result.title), \(result.subtitle)"
+            let cityName = "\(result.title), \(result.subtitle)"
+            selectedCity = cityName
+            // The previous selection's time zone and flag don't apply anymore
+            selectedTimezone = nil
+            countryEmoji = ""
+
+            if let countryCode = result.countryCode {
+                countryEmoji = Utils.shared.getCountryEmoji(for: countryCode)
+            } else if result.identifier?.hasPrefix("Etc/") != true {
+                lookUpFlag(for: result.title, cityName: cityName)
+            }
 
             Task {
-                if let timezone = await result.getTimeZone() {
-                    await MainActor.run {
-                        selectedTimezone = timezone
-                        let geocoder = CLGeocoder()
-                        geocoder.geocodeAddressString(result.title) { [self] placemarks, _ in
-                            if let placemark = placemarks?.first, let timezone = selectedTimezone {
-                                countryEmoji = Utils.shared.getCountryEmoji(for: placemark.isoCountryCode ?? "")
-                            }
-                        }
-                    }
+                let timezone = await result.getTimeZone()
+                // Ignore the answer when another result was selected meanwhile
+                guard selectedCity == cityName else { return }
 
-                  
+                if let timezone = timezone {
+                    selectedTimezone = timezone
                 } else {
-                    await MainActor.run {
-                        fallbackToGeocoding(for: selectedCity)
-                    }
+                    fallbackToGeocoding(for: cityName)
                 }
             }
 
-        case .abbreviation:
-            selectedCity = result.title
-            selectedTimezone = result.identifier.flatMap { TimeZone(identifier: $0) }
-            countryEmoji = ""
-
-        case .utcOffset:
+        case .abbreviation, .utcOffset:
             selectedCity = result.title
             selectedTimezone = result.identifier.flatMap { TimeZone(identifier: $0) }
             countryEmoji = ""
@@ -285,40 +266,36 @@ struct CitySearchResults: View {
         isShowingPopover = false
     }
 
-    private func fallbackToGeocoding(for address: String) {
+    private func lookUpFlag(for address: String, cityName: String) {
         let geocoder = CLGeocoder()
         geocoder.geocodeAddressString(address) { [self] placemarks, _ in
-            if let placemark = placemarks?.first, let timezone = placemark.timeZone {
-                selectedTimezone = timezone
-                countryEmoji = Utils.shared.getCountryEmoji(for: placemark.isoCountryCode ?? "")
+            if let placemark = placemarks?.first {
+                DispatchQueue.main.async {
+                    guard selectedCity == cityName else { return }
+                    countryEmoji = Utils.shared.getCountryEmoji(for: placemark.isoCountryCode ?? "")
+                }
             }
         }
     }
 
-//    private func selectCity(_ result: TimeZoneSearchResult) {
-//
-//        selectedCity = "\(result.title), \(result.subtitle)"
-//        selectedTimezone = result.getTimeZone()
-//
-//        if result.type == .city {
-//            let geocoder = CLGeocoder()
-//            geocoder.geocodeAddressString(selectedCity) { placemarks, _ in
-//                if let placemark = placemarks?.first {
-//                    countryEmoji = Utils.shared.getCountryEmoji(for: placemark.isoCountryCode ?? "")
-//                }
-//            }
-//        } else {
-//            countryEmoji = ""
-//        }
-//
-//        isShowingPopover = false
-//    }
+    private func fallbackToGeocoding(for address: String) {
+        let geocoder = CLGeocoder()
+        geocoder.geocodeAddressString(address) { [self] placemarks, _ in
+            if let placemark = placemarks?.first, let timezone = placemark.timeZone {
+                DispatchQueue.main.async {
+                    guard selectedCity == address else { return }
+                    selectedTimezone = timezone
+                    countryEmoji = Utils.shared.getCountryEmoji(for: placemark.isoCountryCode ?? "")
+                }
+            }
+        }
+    }
 }
 
 struct CustomTextField: NSViewRepresentable {
     @Binding var text: String
     var placeholder: String
-    var onKeyDown: (NSEvent) -> Bool
+    var onKeyDown: (KeyboardNavigationDirection) -> Bool
 
     func makeNSView(context: Context) -> NSTextField {
         let textField = NSTextField()
@@ -333,7 +310,10 @@ struct CustomTextField: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSTextField, context: Context) {
-        nsView.stringValue = text
+        // Assigning an unchanged value would still reset the cursor
+        if nsView.stringValue != text {
+            nsView.stringValue = text
+        }
     }
 
     func makeCoordinator() -> Coordinator {
@@ -355,11 +335,11 @@ struct CustomTextField: NSViewRepresentable {
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
             if commandSelector == #selector(NSResponder.moveUp(_:)) {
-                return parent.onKeyDown(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 126)!)
+                return parent.onKeyDown(.up)
             } else if commandSelector == #selector(NSResponder.moveDown(_:)) {
-                return parent.onKeyDown(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 125)!)
+                return parent.onKeyDown(.down)
             } else if commandSelector == #selector(NSResponder.insertNewline(_:)) {
-                return parent.onKeyDown(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!)
+                return parent.onKeyDown(.enter)
             }
             return false
         }

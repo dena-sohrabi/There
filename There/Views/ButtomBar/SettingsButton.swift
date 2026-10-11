@@ -1,31 +1,18 @@
 import SwiftUI
 
 struct SettingsButton: View {
-    @State private var settingsHovered: Bool = false
     @Environment(\.openWindow) var openWindow
     @Environment(\.openURL) var openURL
     @EnvironmentObject var appState: AppState
     @Environment(\.database) var database: AppDatabase
-    @Environment(\.colorScheme) var scheme
     @AppStorage("launchAtLogin") private var launchAtLogin = false
     @Binding var sortOrder: SortOrder
-    var backgroundColor: Color {
-        if scheme == .dark {
-            return Color(.gray).opacity(0.2)
-        } else {
-            return .white
-        }
-    }
 
     var body: some View {
         Menu {
             Toggle("Launch at Login", isOn: $launchAtLogin)
                 .onChange(of: launchAtLogin) { newValue in
-                    if newValue {
-                        installLaunchAgent()
-                    } else {
-                        uninstallLaunchAgent()
-                    }
+                    setLaunchAtLogin(newValue)
                 }
             Toggle("Ascending order", isOn: Binding(
                 get: { sortOrder == .timeAscending },
@@ -57,12 +44,12 @@ struct SettingsButton: View {
                 Section("Dev & Debug") {
                     Button("Clear Cache & Data") {
                         UserDefaults.standard.removeObject(forKey: "hasCompletedInitialSetup")
-                        do {
-                            _ = try database.dbWriter.write { db in
-                                try Entry.deleteAll(db)
+                        Task {
+                            do {
+                                try await database.deleteAllEntries()
+                            } catch {
+                                print("Can't clear DB \(error)")
                             }
-                        } catch {
-                            print("Can't clear DB \(error)")
                         }
                     }
                 }
@@ -79,6 +66,12 @@ struct SettingsButton: View {
                 .font(.body)
         }
         .buttonStyle(SettingsButtonStyle())
+        .onAppear {
+            let enabled = isLaunchAtLoginEnabled()
+            if launchAtLogin != enabled {
+                launchAtLogin = enabled
+            }
+        }
     }
 
     func openAppleMailComposer(to recipient: String, subject: String? = nil, body: String? = nil) {

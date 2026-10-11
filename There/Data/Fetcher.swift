@@ -7,30 +7,26 @@ enum SortOrder {
     case timeDescending
 }
 
-class Fetcher: ObservableObject {
+final class Fetcher: ObservableObject {
     @Published var entries: [Entry] = []
-    @Published var getEntries: AnyCancellable?
-    var database: AppDatabase = .shared
+    private var observation: AnyCancellable?
 
-    init() {
-        getEntries = ValueObservation.tracking { db in
+    init(database: AppDatabase = .shared) {
+        // `.immediate` delivers the first value synchronously and every value
+        // on the main thread, so entries are there before the first render.
+        observation = ValueObservation.tracking { db in
             try Entry.fetchAll(db)
         }
         .publisher(in: database.dbWriter, scheduling: .immediate)
         .sink(
-            receiveCompletion: { _ in /* ignore error */ },
+            receiveCompletion: { completion in
+                if case let .failure(error) = completion {
+                    print("Failed to observe entries \(error)")
+                }
+            },
             receiveValue: { [weak self] entries in
                 self?.entries = entries
             }
         )
-    }
-
-    func sortEntries(by order: SortOrder) {
-        switch order {
-        case .timeAscending:
-            entries.sort { $0.timeDifference.hours < $1.timeDifference.hours }
-        case .timeDescending:
-            entries.sort { $0.timeDifference.hours > $1.timeDifference.hours }
-        }
     }
 }

@@ -1,0 +1,116 @@
+import AppKit
+import Foundation
+import GRDB
+import Testing
+@testable import There
+
+struct AppDatabaseTests {
+    let directory: URL
+    let imageStore: ImageStore
+    let database: AppDatabase
+
+    init() throws {
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        imageStore = ImageStore(directory: directory.appendingPathComponent("Photos", isDirectory: true), legacyDirectory: directory)
+        database = try AppDatabase(DatabaseQueue(configuration: AppDatabase.makeConfiguration()), imageStore: imageStore)
+    }
+
+    private func makeImage(width: Int, height: Int) -> NSImage {
+        let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        let image = NSImage(size: NSSize(width: width, height: height))
+        image.addRepresentation(rep)
+        return image
+    }
+
+    private func fileExists(_ reference: String) -> Bool {
+        imageStore.url(for: reference).map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+    }
+
+    @Test func saveEntryInsertsAndUpdates() async throws {
+        var entry = try await database.saveEntry(Entry(type: .place, name: "Office", city: "London", timezoneIdentifier: "Europe/London"))
+        let id = try #require(entry.id)
+
+        entry.name = "HQ"
+        try await database.saveEntry(entry)
+
+        let fetched = try await database.entry(id: id)
+        #expect(fetched?.name == "HQ")
+        #expect(try await database.reader.read { try Entry.fetchCount($0) } == 1)
+    }
+
+    @Test func imageStoreDownscalesAndStoresFileName() throws {
+        let reference = try imageStore.save(makeImage(width: 1024, height: 512))
+
+        #expect(!reference.contains("/"))
+        #expect(fileExists(reference))
+        let image = try #require(imageStore.image(for: reference))
+        #expect(Int(image.size.width) == ImageStore.maxPixelSize)
+        #expect(Int(image.size.height) == ImageStore.maxPixelSize / 2)
+    }
+
+    @Test func imageStoreResolvesLegacyAbsoluteURLs() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let fileURL = directory.appendingPathComponent("legacy.png")
+        let rep = try #require(makeImage(width: 10, height: 10).representations.first as? NSBitmapImageRep)
+        try #require(rep.representation(using: .png, properties: [:])).write(to: fileURL)
+
+        // The file is still where the reference points
+        #expect(imageStore.image(for: fileURL.absoluteString) != nil)
+
+        // The container moved: only the file name still matches
+        let moved = "file:///old/container/legacy.png"
+        #expect(imageStore.url(for: moved)?.path == fileURL.path)
+
+        imageStore.delete(moved)
+        #expect(!FileManager.default.fileExists(atPath: fileURL.path))
+    }
+
+    @Test func replacingPhotoDeletesPreviousFile() async throws {
+        let first = try imageStore.save(makeImage(width: 20, height: 20))
+        var entry = try await database.saveEntry(Entry(type: .person, name: "Dena", city: "Tehran", timezoneIdentifier: "Asia/Tehran", photoData: first))
+
+        // Saving without changing the photo keeps the file
+        entry.name = "Dena S"
+        try await database.saveEntry(entry)
+        #expect(fileExists(first))
+
+        let second = try imageStore.save(makeImage(width: 20, height: 20))
+        entry.photoData = second
+        try await database.saveEntry(entry)
+        #expect(!fileExists(first))
+        #expect(fileExists(second))
+
+        entry.photoData = nil
+        try await database.saveEntry(entry)
+        #expect(!fileExists(second))
+    }
+
+    @Test func deletingEntriesDeletesPhotos() async throws {
+        let first = try imageStore.save(makeImage(width: 20, height: 20))
+        let second = try imageStore.save(makeImage(width: 20, height: 20))
+        let entry = try await database.saveEntry(Entry(type: .person, name: "A", city: "Paris", timezoneIdentifier: "Europe/Paris", photoData: first))
+        try await database.saveEntry(Entry(type: .person, name: "B", city: "Tokyo", timezoneIdentifier: "Asia/Tokyo", photoData: second))
+
+        try await database.deleteEntry(id: try #require(entry.id))
+        #expect(!fileExists(first))
+        #expect(fileExists(second))
+
+        try await database.deleteAllEntries()
+        #expect(!fileExists(second))
+        #expect(try await database.reader.read { try Entry.fetchCount($0) } == 0)
+    }
+
+    @Test func setFlagUpdatesOnlyTheFlag() async throws {
+        let entry = try await database.saveEntry(Entry(type: .person, name: "A", city: "Paris", timezoneIdentifier: "Europe/Paris"))
+        let id = try #require(entry.id)
+
+        try await database.setFlag("🇫🇷", forEntryId: id)
+
+        let fetched = try await database.entry(id: id)
+        #expect(fetched?.flag == "🇫🇷")
+        #expect(fetched?.name == "A")
+    }
+}

@@ -1,6 +1,5 @@
 // InitialView.swift
 
-import PostHog
 import SwiftUI
 
 struct InitialView: View {
@@ -16,7 +15,7 @@ struct InitialView: View {
         .padding()
     }
 
-    func signupForThere(email: String, completion: @escaping (Bool) -> Void) {
+    func signupForThere(email: String) async -> Bool {
         var hostname: String {
             #if DEBUG
                 return "http://localhost:8000"
@@ -34,29 +33,24 @@ struct InitialView: View {
 
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
 
-        URLSession.shared.dataTask(with: request) { _, response, _ in
-            let success = (response as? HTTPURLResponse)?.statusCode == 200
-            DispatchQueue.main.async {
-                completion(success)
-            }
-        }.resume()
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            return (response as? HTTPURLResponse)?.statusCode == 200
+        } catch {
+            return false
+        }
     }
 
-    func saveEmail() {
-        signupForThere(email: email) { success in
-            if success {
-                PostHogSDK.shared.capture("user_signed_up",
-                                          userProperties: ["email": email],
-                                          userPropertiesSetOnce: ["date_of_sign_up": Date.now])
-                print("Signup successful")
-                UserDefaults.standard.set(email, forKey: "userEmail")
-                UserDefaults.standard.set(true, forKey: "hasCompletedInitialSetup")
-
-            } else {
-                print("Signup failed")
-                UserDefaults.standard.set(true, forKey: "hasCompletedInitialSetup")
-            }
+    func saveEmail() async -> Bool {
+        let success = await signupForThere(email: email)
+        if success {
+            Analytics.capture("user_signed_up",
+                              userProperties: ["email": email],
+                              userPropertiesSetOnce: ["date_of_sign_up": Date.now])
+            UserDefaults.standard.set(email, forKey: "userEmail")
+            UserDefaults.standard.set(true, forKey: "hasCompletedInitialSetup")
         }
+        return success
     }
 }
 
