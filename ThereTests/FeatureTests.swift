@@ -25,6 +25,28 @@ struct FeatureTests {
         }
     }
 
+    @MainActor @Test func menuClockSearchWorksWithoutSavedClocks() async throws {
+        let search = SearchCompleter(browseAllZones: true)
+        defer { search.cancel() }
+        #expect(search.results.contains { $0.identifier == "Asia/Tehran" })
+        #expect(search.results.contains { $0.identifier == "America/New_York" })
+        #expect(Set(search.results.map(\.id)).count == search.results.count)
+        search.queryFragment = "Tehran"
+        let result = try #require(search.results.first)
+        let zone = try #require(await result.getTimeZone())
+        #expect(zone.identifier == "Asia/Tehran")
+        #expect(TimeFormatting.menuClock(winter, identifier: zone.identifier) != nil)
+        search.queryFragment = ""
+        #expect(search.results.contains { $0.identifier == "Europe/Zurich" })
+    }
+
+    @Test func menuClockShortcutsPreserveCustomSelection() throws {
+        let local = try #require(TimeZone(identifier: "Europe/Zurich"))
+        #expect(MenuClockZones.shortcuts(entries: [], selected: "", local: local) == ["Europe/Zurich"])
+        let choices = MenuClockZones.shortcuts(entries: entries, selected: "Asia/Tehran", local: local)
+        #expect(choices == ["Asia/Shanghai", "Asia/Tehran", "Europe/Zurich"])
+    }
+
     @Test func partialSearchAndOffsets() async throws {
         for query in ["zurich", "Zürich", "zuri"] {
             let result = try #require(TimeZoneSearchIndex.results(for: query).first)

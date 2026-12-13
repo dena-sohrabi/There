@@ -11,16 +11,10 @@ struct SettingsButton: View {
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginFailed = false
     @State private var showWeather = false
+    @State private var showClockPicker = false
     @State private var confirmSharing = false
     @AppStorage("menuClockZone") private var menuClockZone = ""
     @Binding var sortOrder: SortOrder
-
-    private var zones: [String] {
-        var identifiers = Set(fetcher.entries.map(\.timezoneIdentifier))
-        identifiers.insert(menuClockZone)
-        identifiers.remove("Etc/UTC")
-        return identifiers.filter { !$0.isEmpty && TimeZone(identifier: $0) != nil }.sorted()
-    }
 
     var body: some View {
         Menu {
@@ -40,12 +34,17 @@ struct SettingsButton: View {
                 Text("Latest First").tag(SortOrder.timeDescending)
                 Text("Manual").tag(SortOrder.manual)
             }
-            Picker("Menu Bar Clock", selection: $menuClockZone) {
-                Text("Icon Only").tag("")
-                Text("UTC").tag("Etc/UTC")
-                ForEach(zones, id: \.self) { identifier in
-                    Text(identifier.replacingOccurrences(of: "_", with: " ")).tag(identifier)
+            Menu("Menu Bar Clock") {
+                Button("Choose Time Zone…") { showClockPicker = true }
+                Divider()
+                Picker("Menu Bar Clock", selection: $menuClockZone) {
+                    Text("Icon Only").tag("")
+                    Text("UTC").tag("Etc/UTC")
+                    ForEach(MenuClockZones.shortcuts(entries: fetcher.entries, selected: menuClockZone), id: \.self) { identifier in
+                        Text(identifier.replacingOccurrences(of: "_", with: " ")).tag(identifier)
+                    }
                 }
+                .pickerStyle(.inline)
             }
             Button("Weather…") { showWeather = true }
             if weather.provider != .off {
@@ -115,6 +114,9 @@ struct SettingsButton: View {
             if visible { launchAtLogin = SMAppService.mainApp.status == .enabled }
         }
         .alert("Failed to update login item registration", isPresented: $loginFailed) {}
+        .popover(isPresented: $showClockPicker, arrowEdge: .top) {
+            MenuClockZoneSearch(isPresented: $showClockPicker, selection: $menuClockZone)
+        }
         .popover(isPresented: $showWeather, arrowEdge: .top) {
             WeatherSettings(store: weather)
         }

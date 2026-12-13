@@ -127,6 +127,7 @@ struct CitySearchResults: View {
     @Binding var selectedCity: String
     @Binding var selectedTimezone: TimeZone?
     @Binding var countryEmoji: String
+    var onZoneSelected: ((TimeZone) -> Void)? = nil
     @FocusState private var isFocused: Bool
     @State private var selectedIndex: Int = -1
     @State private var selectionTask: Task<Void, Never>?
@@ -248,6 +249,11 @@ struct CitySearchResults: View {
                 return
             }
 
+            if let onZoneSelected {
+                onZoneSelected(zone)
+                isShowingPopover = false
+                return
+            }
             selectedCity = result.locationName
             selectedTimezone = zone
             countryEmoji = Utils.shared.getCountryEmoji(for: result.countryCode ?? "")

@@ -257,7 +257,7 @@ final class SearchCompleter: ObservableObject {
     private let defaultResults: [TimeZoneSearchResult]
     private var searchTask: Task<Void, Never>?
 
-    init() {
+    init(browseAllZones: Bool = false) {
         let defaults = [
             TimeZone.current.identifier,
             "Etc/UTC",
@@ -272,7 +272,8 @@ final class SearchCompleter: ObservableObject {
             "Australia/Sydney",
         ]
 
-        defaultResults = Self.uniqued(defaults.compactMap(TimeZoneSearchResult.init(timeZoneIdentifier:)))
+        let identifiers = browseAllZones ? defaults + TimeZone.knownTimeZoneIdentifiers : defaults
+        defaultResults = Self.uniqued(identifiers.compactMap(TimeZoneSearchResult.init(timeZoneIdentifier:)))
         results = defaultResults
     }
 
