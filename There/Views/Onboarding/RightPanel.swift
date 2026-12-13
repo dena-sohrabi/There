@@ -34,7 +34,11 @@ struct RightPanel: View {
             }
 
             PrimaryButton(title: isSubmitting ? "Working..." : "Continue", action: {
-                guard !email.isEmpty else {
+                guard !isSubmitting else { return }
+                email = email.trimmingCharacters(in: .whitespacesAndNewlines)
+                let parts = email.split(separator: "@", omittingEmptySubsequences: false)
+                guard parts.count == 2, !parts[0].isEmpty, parts[1].contains("."),
+                      !parts[1].hasPrefix("."), !parts[1].hasSuffix("."), !email.contains(where: \.isWhitespace) else {
                     errorMessage = "Please enter a valid email address."
                     return
                 }
@@ -55,14 +59,14 @@ struct RightPanel: View {
                     }
                 }
             })
-            .disabled(isSubmitting)
 
             SecondaryButton(title: "Skip", action: {
                 UserDefaults.standard.setValue(true, forKey: "hasCompletedInitialSetup")
-                Analytics.capture("sign_up_skipped", properties: ["date": Date.now])
+                Analytics.capture("sign_up_skipped")
                 appState.presentMenu()
                 presentationMode.wrappedValue.dismiss()
             })
         }
+        .disabled(isSubmitting)
     }
 }

@@ -53,3 +53,58 @@ struct ThereTests {
         #expect(entry.timeDifferenceMinutes(at: date, localTimeZone: utc) == -210)
     }
 }
+
+struct ClockReadingTests {
+    private let utc = TimeZone.gmt
+    private let noon = Date(timeIntervalSince1970: 1_704_110_400)
+
+    private func clock(_ zone: String, name: String = "") -> Entry {
+        Entry(type: .place, name: name, city: "City, Region", timezoneIdentifier: zone)
+    }
+
+    @Test func sortingUsesCityWhenNameIsBlank() {
+        let entry = clock("Europe/Paris", name: "   ")
+        #expect(entry.displayName == "City, Region")
+        #expect(clock("Europe/Paris", name: " Work ").displayName == "Work")
+    }
+
+    @Test func previewUsesSelectedInstantForOffsetsAndSorting() throws {
+        let spring = try #require(ISO8601DateFormatter().date(from: "2024-03-10T07:00:00Z"))
+        let ny = clock("America/New_York")
+        let fixed = clock("GMT-0430")
+        let before = spring.addingTimeInterval(-60)
+        #expect(ClockReading(entry: ny, date: before, localTimeZone: utc).minutes == -300)
+        #expect(ClockReading(entry: ny, date: spring, localTimeZone: utc).minutes == -240)
+        #expect(ClockReading.sorted([ny, fixed], at: before, order: .timeAscending).first?.entry == ny)
+        #expect(ClockReading.sorted([ny, fixed], at: spring, order: .timeAscending).first?.entry == fixed)
+        #expect(ClockReading.sorted([ny, fixed], at: spring, order: .timeDescending).first?.entry == ny)
+    }
+
+    @Test func previewUpdatesDayAndIcon() {
+        let tokyo = clock("Asia/Tokyo")
+        let today = ClockReading(entry: tokyo, date: noon, localTimeZone: utc)
+        let tomorrow = ClockReading(entry: tokyo, date: noon.addingTimeInterval(10800), localTimeZone: utc)
+        #expect(today.period == .evening)
+        #expect(!today.differentDay)
+        #expect(today.dayLabel == nil)
+        #expect(tomorrow.period == .night)
+        #expect(tomorrow.differentDay)
+        // Tokyo is at midnight on Jan 2. UTC is still on Jan 1.
+        let nextDay = noon.addingTimeInterval(86400)
+        let expected = Date.FormatStyle(timeZone: utc).weekday().day().format(nextDay)
+        #expect(tomorrow.dayLabel == expected)
+        let otherSide = ClockReading(entry: clock("Etc/GMT+12"), date: noon, localTimeZone: TimeZone(secondsFromGMT: 14 * 3600)!)
+        #expect(otherSide.differentDay)
+        #expect(otherSide.minutes == -1560)
+    }
+
+    @Test func invalidZoneIsNotPresentedAsLocalTime() {
+        #expect(!ClockReading(entry: clock("Invalid/Zone"), date: noon).isValid)
+    }
+
+    @Test func minutePrecision() {
+        #expect(ClockReading.offsetText(minutes: 345) == "+5.75 hrs")
+        #expect(ClockReading.offsetText(minutes: -45) == "-0.75 hrs")
+        #expect(ClockReading.offsetText(minutes: 15) == "+0.25 hrs")
+    }
+}

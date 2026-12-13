@@ -22,7 +22,6 @@ struct FormSection: View {
                 .padding(.bottom, 6)
                 .onSubmit {
                     if isValid {
-                        Analytics.capture("timezone_added")
                         saveEntry()
                     } else {
                         withAnimation(.easeIn(duration: 0.1)) {
@@ -30,38 +29,20 @@ struct FormSection: View {
                         }
                     }
                 }
-            if !city.isEmpty {
-                SecondaryButton(title: city) {
-                    withAnimation(.easeOut(duration: 0.1)) {
-                        showError = false
-                    }
-                    isShowingPopover = true
+            SecondaryButton(title: city.isEmpty ? "Set location / timezone" : city) {
+                withAnimation(.easeOut(duration: 0.1)) {
+                    showError = false
                 }
-                .popover(isPresented: $isShowingPopover) {
-                    CitySearchResults(
-                        searchCompleter: searchCompleter,
-                        isShowingPopover: $isShowingPopover,
-                        selectedCity: $city,
-                        selectedTimezone: $selectedTimeZone,
-                        countryEmoji: $countryEmoji
-                    )
-                }
-            } else {
-                SecondaryButton(title: "Set location / timezone") {
-                    withAnimation(.easeOut(duration: 0.1)) {
-                        showError = false
-                    }
-                    isShowingPopover = true
-                }
-                .popover(isPresented: $isShowingPopover) {
-                    CitySearchResults(
-                        searchCompleter: searchCompleter,
-                        isShowingPopover: $isShowingPopover,
-                        selectedCity: $city,
-                        selectedTimezone: $selectedTimeZone,
-                        countryEmoji: $countryEmoji
-                    )
-                }
+                isShowingPopover = true
+            }
+            .popover(isPresented: $isShowingPopover) {
+                CitySearchResults(
+                    searchCompleter: searchCompleter,
+                    isShowingPopover: $isShowingPopover,
+                    selectedCity: $city,
+                    selectedTimezone: $selectedTimeZone,
+                    countryEmoji: $countryEmoji
+                )
             }
 
             if showError {
@@ -75,7 +56,6 @@ struct FormSection: View {
             PrimaryButton(title: isEditing ? "Update" : "Add", action: {
                 if isValid {
                     saveEntry()
-                    Analytics.capture("timezone_added")
                 } else {
                     withAnimation(.easeIn(duration: 0.1)) {
                         showError = true

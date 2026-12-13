@@ -67,25 +67,28 @@ final class ImageStore {
     /// Removes the photo file for a stored reference, if there is one.
     func delete(_ reference: String) {
         cache.removeObject(forKey: reference as NSString)
-        guard let url = url(for: reference) else { return }
+        guard let url = url(for: reference),
+              (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { return }
         try? fileManager.removeItem(at: url)
     }
 
-    /// Resolves a stored reference to a file URL.
+    /// Legacy file URLs may point to an old sandbox. Only use the PNG file
+    /// name inside our own storage, even when the original URL still exists.
     func url(for reference: String) -> URL? {
-        guard !reference.isEmpty else { return nil }
-
-        // Legacy references are absolute file URL strings
+        let folder: URL
+        let name: String
         if reference.hasPrefix("file:") {
-            guard let legacyURL = URL(string: reference) else { return nil }
-            if fileManager.fileExists(atPath: legacyURL.path) {
-                return legacyURL
-            }
-            return legacyDirectory?.appendingPathComponent(legacyURL.lastPathComponent)
+            guard let legacyDirectory, let url = URL(string: reference), url.isFileURL else { return nil }
+            folder = legacyDirectory
+            name = url.lastPathComponent
+        } else {
+            folder = directory
+            name = reference
         }
-
-        // Never resolve outside of the photos directory
-        return directory.appendingPathComponent((reference as NSString).lastPathComponent)
+        guard !name.contains("/"), name.lowercased().hasSuffix(".png") else { return nil }
+        let url = folder.appendingPathComponent(name)
+        guard (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) != true else { return nil }
+        return url
     }
 }
 

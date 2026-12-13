@@ -46,12 +46,9 @@ struct Entry: Codable, Equatable, Identifiable, FetchableRecord, PersistableReco
         case id, type, name, city, timezoneIdentifier, flag, photoData
     }
 
-    var timeDifference: (hours: Int, minutes: Int, dayPeriod: DayPeriod) {
-        timeDifference(at: Date())
-    }
-
-    var timeDifferenceMinutes: Int {
-        timeDifferenceMinutes(at: Date())
+    var displayName: String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? city : trimmed
     }
 
     func timeDifference(at date: Date, localTimeZone: TimeZone = .current) -> (hours: Int, minutes: Int, dayPeriod: DayPeriod) {
@@ -75,10 +72,6 @@ struct Entry: Codable, Equatable, Identifiable, FetchableRecord, PersistableReco
         }
 
         return (entryTimeZone.secondsFromGMT(for: date) - localTimeZone.secondsFromGMT(for: date)) / 60
-    }
-
-    var timeIcon: String {
-        return timeDifference.dayPeriod.rawValue
     }
 
     private static func dayPeriod(for hour: Int) -> DayPeriod {

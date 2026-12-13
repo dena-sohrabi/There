@@ -4,45 +4,25 @@ import SwiftUI
 
 extension AddTimezone {
     func saveEntry() {
-        guard let selectedTimeZone = selectedTimeZone, !city.isEmpty else {
-            return
-        }
-
-        let entry = Entry(
+        guard !isSaving, let selectedTimeZone, !city.isEmpty else { return }
+        isSaving = true
+        let draft = Entry(
             type: !countryEmoji.isEmpty && image == nil ? .place : .person,
-            name: name,
+            name: name.trimmingCharacters(in: .whitespacesAndNewlines),
             city: city,
             timezoneIdentifier: selectedTimeZone.identifier,
-            flag: image == nil ? countryEmoji : nil,
-            photoData: image.flatMap(storeImage)
+            flag: countryEmoji.isEmpty ? nil : countryEmoji
         )
 
         Task {
+            defer { isSaving = false }
             do {
-                try await database.saveEntry(entry)
+                try await database.saveEntry(draft, newPhoto: image)
+                Analytics.capture("timezone_added")
                 router.cleanActiveRoute()
-                resetForm()
             } catch {
-                print("Failed to save entry \(error)")
+                saveError = error.localizedDescription
             }
         }
-    }
-
-    private func storeImage(_ image: NSImage) -> String? {
-        do {
-            return try database.imageStore.save(image)
-        } catch {
-            print("Failed to save image: \(error)")
-            return nil
-        }
-    }
-
-    private func resetForm() {
-        image = nil
-        name = ""
-        city = ""
-        isShowingPopover = false
-        countryEmoji = ""
-        selectedTimeZone = nil
     }
 }

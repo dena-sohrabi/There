@@ -12,7 +12,6 @@ struct IconView: View {
     @State private var showingXAccountInput = false
     @State private var showingTGAccountInput = false
     @State private var username = ""
-    @State private var debounceTask: Task<Void, Never>?
 
     var body: some View {
         iconContent
@@ -57,15 +56,9 @@ struct IconView: View {
             importButtons
 
             if showingXAccountInput {
-                SocialMediaInput(platform: "X", username: $username, image: $image, debounceTask: $debounceTask)
-                    .onSubmit {
-                        showPopover = false
-                    }
+                SocialMediaInput(platform: "X", username: $username, image: $image, isPresented: $showPopover)
             } else if showingTGAccountInput {
-                SocialMediaInput(platform: "Telegram", username: $username, image: $image, debounceTask: $debounceTask)
-                    .onSubmit {
-                        showPopover = false
-                    }
+                SocialMediaInput(platform: "Telegram", username: $username, image: $image, isPresented: $showPopover)
             }
         }
         .padding()
@@ -75,6 +68,7 @@ struct IconView: View {
         HStack(alignment: .center, spacing: 0) {
             Text("Set from").foregroundColor(.secondary)
             Button("Telegram") {
+                username = ""
                 showingXAccountInput = false
                 showingTGAccountInput = true
             }
@@ -82,6 +76,7 @@ struct IconView: View {
             .padding(.horizontal, 2)
             Text("/").foregroundColor(.secondary).padding(.horizontal, 2)
             Button("X") {
+                username = ""
                 showingTGAccountInput = false
                 showingXAccountInput = true
             }
@@ -89,9 +84,11 @@ struct IconView: View {
             .padding(.horizontal, 2)
             Text("/").foregroundColor(.secondary).padding(.horizontal, 2)
             Button("Finder") {
-                let selectedImage = Utils.shared.selectPhoto()
-                DispatchQueue.main.async {
-                    self.image = selectedImage
+                showingXAccountInput = false
+                showingTGAccountInput = false
+                if let selectedImage = Utils.shared.selectPhoto() {
+                    image = selectedImage
+                    showPopover = false
                 }
 
             }.buttonStyle(.link).padding(.horizontal, 2)
@@ -132,6 +129,8 @@ struct CitySearchResults: View {
     @Binding var countryEmoji: String
     @FocusState private var isFocused: Bool
     @State private var selectedIndex: Int = -1
+    @State private var selectionTask: Task<Void, Never>?
+    @State private var lookupFailed = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -165,6 +164,7 @@ struct CitySearchResults: View {
                 }
                 .listStyle(PlainListStyle())
                 .onChange(of: searchCompleter.queryFragment) { _ in
+                    selectionTask?.cancel()
                     selectedIndex = -1
                 }
                 .onChange(of: selectedIndex) { newValue in
@@ -183,6 +183,8 @@ struct CitySearchResults: View {
             }
         }
         .frame(width: 300, height: 400)
+        .onDisappear { selectionTask?.cancel() }
+        .alert("Please select a location and timezone", isPresented: $lookupFailed) {}
     }
 
     private func handleKeyEvent(_ direction: KeyboardNavigationDirection) -> Bool {
@@ -192,6 +194,8 @@ struct CitySearchResults: View {
         case .enter:
             if selectedIndex >= 0 && selectedIndex < searchCompleter.results.count {
                 selectCity(searchCompleter.results[selectedIndex])
+            } else if let first = searchCompleter.results.first, !searchCompleter.queryFragment.isEmpty {
+                selectCity(first)
             }
         }
         return true
@@ -231,39 +235,27 @@ struct CitySearchResults: View {
     }
 
     private func selectCity(_ result: TimeZoneSearchResult) {
-        switch result.type {
-        case .city:
-            let cityName = "\(result.title), \(result.subtitle)"
-            selectedCity = cityName
-            // The previous selection's time zone and flag don't apply anymore
-            selectedTimezone = nil
-            countryEmoji = ""
-
-            if let countryCode = result.countryCode {
-                countryEmoji = Utils.shared.getCountryEmoji(for: countryCode)
-            } else if result.identifier?.hasPrefix("Etc/") != true {
-                lookUpFlag(for: result.title, cityName: cityName)
+        selectionTask?.cancel()
+        selectionTask = Task {
+            var zone = await result.getTimeZone()
+            if zone == nil, !Task.isCancelled, result.coordinate == nil {
+                let matches = try? await CLGeocoder().geocodeAddressString(result.locationName)
+                zone = matches?.first?.timeZone
+            }
+            guard !Task.isCancelled else { return }
+            guard let zone else {
+                lookupFailed = true
+                return
             }
 
-            Task {
-                let timezone = await result.getTimeZone()
-                // Ignore the answer when another result was selected meanwhile
-                guard selectedCity == cityName else { return }
-
-                if let timezone = timezone {
-                    selectedTimezone = timezone
-                } else {
-                    fallbackToGeocoding(for: cityName)
-                }
+            selectedCity = result.locationName
+            selectedTimezone = zone
+            countryEmoji = Utils.shared.getCountryEmoji(for: result.countryCode ?? "")
+            if result.type == .city, countryEmoji.isEmpty, !zone.identifier.hasPrefix("Etc/") {
+                lookUpFlag(for: result.title, cityName: result.locationName)
             }
-
-        case .abbreviation, .utcOffset:
-            selectedCity = result.title
-            selectedTimezone = result.identifier.flatMap { TimeZone(identifier: $0) }
-            countryEmoji = ""
+            isShowingPopover = false
         }
-
-        isShowingPopover = false
     }
 
     private func lookUpFlag(for address: String, cityName: String) {
@@ -271,25 +263,13 @@ struct CitySearchResults: View {
         geocoder.geocodeAddressString(address) { [self] placemarks, _ in
             if let placemark = placemarks?.first {
                 DispatchQueue.main.async {
-                    guard selectedCity == cityName else { return }
+                    guard selectedCity == cityName, selectedTimezone == placemark.timeZone else { return }
                     countryEmoji = Utils.shared.getCountryEmoji(for: placemark.isoCountryCode ?? "")
                 }
             }
         }
     }
 
-    private func fallbackToGeocoding(for address: String) {
-        let geocoder = CLGeocoder()
-        geocoder.geocodeAddressString(address) { [self] placemarks, _ in
-            if let placemark = placemarks?.first, let timezone = placemark.timeZone {
-                DispatchQueue.main.async {
-                    guard selectedCity == address else { return }
-                    selectedTimezone = timezone
-                    countryEmoji = Utils.shared.getCountryEmoji(for: placemark.isoCountryCode ?? "")
-                }
-            }
-        }
-    }
 }
 
 struct CustomTextField: NSViewRepresentable {
@@ -310,6 +290,7 @@ struct CustomTextField: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSTextField, context: Context) {
+        context.coordinator.parent = self
         // Assigning an unchanged value would still reset the cursor
         if nsView.stringValue != text {
             nsView.stringValue = text

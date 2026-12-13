@@ -4,44 +4,27 @@ import SwiftUI
 
 extension EditTimeZoneView {
     func saveEntry() {
-        guard let selectedTimeZone = selectedTimeZone, !city.isEmpty else {
-            return
-        }
-
-        guard let entry = entry else {
-            router.cleanActiveRoute()
-            return
-        }
-
-        var photoData = entry.photoData
-        if image !== loadedImage {
-            if let image = image {
-                do {
-                    photoData = try database.imageStore.save(image)
-                } catch {
-                    print("Failed to save image: \(error)")
-                }
-            } else {
-                photoData = nil
-            }
-        }
-
-        let updatedEntry = Entry(
+        guard !isSaving, let entry, let selectedTimeZone, !city.isEmpty else { return }
+        isSaving = true
+        let photoChanged = image !== loadedImage
+        let draft = Entry(
             id: entry.id,
             type: !countryEmoji.isEmpty && image == nil ? .place : .person,
-            name: name,
+            name: name.trimmingCharacters(in: .whitespacesAndNewlines),
             city: city,
             timezoneIdentifier: selectedTimeZone.identifier,
-            flag: image == nil ? countryEmoji : nil,
-            photoData: photoData
+            flag: countryEmoji.isEmpty ? nil : countryEmoji,
+            photoData: photoChanged ? nil : entry.photoData
         )
 
         Task {
+            defer { isSaving = false }
             do {
-                try await database.saveEntry(updatedEntry)
+                try await database.saveEntry(draft, newPhoto: photoChanged ? image : nil)
+                Analytics.capture("timezone_edited")
                 router.cleanActiveRoute()
             } catch {
-                print("Failed to save entry \(error)")
+                saveError = error.localizedDescription
             }
         }
     }

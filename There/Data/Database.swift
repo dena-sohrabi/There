@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import GRDB
 import os.log
@@ -24,18 +25,10 @@ extension AppDatabase {
         if ProcessInfo.processInfo.environment["SQL_TRACE"] != nil {
             config.prepareDatabase { db in
                 db.trace {
-                    // It's ok to log statements publicly. Sensitive
-                    // information (statement arguments) are not logged
-                    // unless config.publicStatementArguments is set
-                    // (see below).
                     os_log("%{public}@", log: sqlLogger, type: .debug, String(describing: $0))
                 }
             }
         }
-
-        #if DEBUG
-            config.publicStatementArguments = true
-        #endif
 
         return config
     }
@@ -47,10 +40,6 @@ extension AppDatabase {
     private var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
 
-        #if DEBUG
-
-            migrator.eraseDatabaseOnSchemaChange = true
-        #endif
         migrator.registerMigration("add entry") { db in
             try db.create(table: Entry.databaseTableName) { t in
                 t.primaryKey("id", .integer).notNull()
@@ -70,6 +59,19 @@ extension AppDatabase {
 // MARK: - Database Access: Writes
 
 extension AppDatabase {
+    /// A newly staged photo belongs to the entry only once its write commits.
+    func saveEntry(_ draft: Entry, newPhoto: NSImage?) async throws {
+        var entry = draft
+        let staged = try newPhoto.map(imageStore.save)
+        if let staged { entry.photoData = staged }
+        do {
+            try await saveEntry(entry)
+        } catch {
+            if let staged { imageStore.delete(staged) }
+            throw error
+        }
+    }
+
     /// Inserts or updates the entry and returns it with its id set.
     ///
     /// When the entry's photo was replaced or removed, the previous photo
@@ -113,9 +115,10 @@ extension AppDatabase {
     }
 
     /// Sets the flag of an existing entry.
-    func setFlag(_ flag: String, forEntryId id: Int64) async throws {
+    func setFlag(_ flag: String, forEntryId id: Int64, matchingCity city: String) async throws {
         try await dbWriter.write { db in
-            guard var entry = try Entry.fetchOne(db, id: id) else { return }
+            guard var entry = try Entry.fetchOne(db, id: id), entry.city == city,
+                  entry.flag?.isEmpty != false else { return }
             entry.flag = flag
             try entry.update(db)
         }

@@ -7,6 +7,8 @@ struct EditTimeZoneView: View {
     @EnvironmentObject var router: Router
 
     @State var entry: Entry?
+    @State var isSaving = false
+    @State var saveError: String?
     @State var image: NSImage?
     @State var name = ""
     @State var city = ""
@@ -54,6 +56,10 @@ struct EditTimeZoneView: View {
             Titlebar()
                 .padding(6)
         }
+        .disabled(isSaving)
+        .alert("Failed to save entry", isPresented: Binding(
+            get: { saveError != nil }, set: { if !$0 { saveError = nil } }
+        )) {} message: { Text(saveError ?? "") }
         .task {
             if entry == nil {
                 await loadEntry()
@@ -100,5 +106,5 @@ struct EditTimeZoneView: View {
 #Preview {
     EditTimeZoneView(entryId: 1712)
         .frame(width: 300, height: 400)
-        .environment(\.database, .shared)
+        .environment(\.database, .preview)
 }

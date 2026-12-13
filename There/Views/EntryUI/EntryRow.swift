@@ -1,37 +1,44 @@
 import SwiftUI
 
 struct EntryRow: View {
-    let entry: Entry
-    let currentDate: Date
+    let reading: ClockReading
+    let weather: WeatherSummary?
+    private var entry: Entry { reading.entry }
     @State private var isHovered: Bool = false
     @Environment(\.colorScheme) var scheme
     @EnvironmentObject var router: Router
-    @Binding var timeOffset: Double
 
     var body: some View {
         HStack {
-            EntryIcon(entry: entry)
+            EntryIcon(entry: entry, period: reading.period)
             VStack(alignment: .leading) {
                 Text(entry.name.isEmpty ? entry.city : entry.name)
                     .font(.title3)
                     .fontWeight(.medium)
                     .lineLimit(1)
 
-                Text(entry.city)
-                    .font(.body)
-                    .foregroundColor(.secondary)
-                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    Text(entry.city)
+                    if let weather {
+                        Text(weather.label).font(.caption)
+                            .layoutPriority(1)
+                            .help(weather.label)
+                    }
+                }
+                .font(.body)
+                .foregroundColor(.secondary)
+                .lineLimit(1)
             }
             .padding(.leading, 6)
             Spacer()
             VStack(alignment: .trailing) {
                 HStack(spacing: 0) {
-                    Text(formattedTime(timeZoneIdentifier: entry.timezoneIdentifier))
+                    Text(formattedTime())
                         .monospaced()
                         .font(.body)
                         .contentTransition(.numericText())
                 }
-                Text(formatTimeDifference())
+                Text(reading.isValid ? ClockReading.offsetText(minutes: reading.minutes) : "")
                     .monospaced()
                     .font(.callout)
                     .foregroundColor(.gray)
@@ -47,25 +54,14 @@ struct EntryRow: View {
                 self.isHovered = isHovered
             }
         }
+        .accessibilityValue(reading.dayLabel ?? "")
         .onTapGesture {
             router.setActiveRoute(to: .editTimeZone(entryId: entry.id))
         }
     }
 
-    private func formattedTime(timeZoneIdentifier: String) -> String {
-        let offsetDate = currentDate.addingTimeInterval(timeOffset * 3600)
-        return TimeFormatting.shortTime(offsetDate, timeZoneIdentifier: timeZoneIdentifier)
-    }
-
-    private func formatTimeDifference() -> String {
-        Self.timeDifferenceText(minutes: entry.timeDifferenceMinutes(at: currentDate))
-    }
-
-    static func timeDifferenceText(minutes: Int) -> String {
-        if minutes == 0 {
-            return "same time"
-        }
-
-        return String(format: "%+.1f hrs", Double(minutes) / 60.0)
+    private func formattedTime() -> String {
+        guard reading.isValid else { return "—" }
+        return TimeFormatting.shortTime(reading.date, timeZoneIdentifier: entry.timezoneIdentifier)
     }
 }

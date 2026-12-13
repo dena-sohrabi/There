@@ -3,6 +3,7 @@ import SwiftUI
 
 struct EntryIcon: View {
     let entry: Entry
+    let period: DayPeriod
     @Environment(\.colorScheme) var scheme
     @Environment(\.database) var database
 
@@ -15,39 +16,38 @@ struct EntryIcon: View {
     }
 
     var body: some View {
-        Group {
+        ZStack {
             if let data = entry.photoData, !data.isEmpty {
                 photoIcon(data: data)
-            } else if entry.flag != nil {
-                placeIcon
             } else {
                 defaultIcon
             }
         }
+        .frame(width: 45, height: 45)
+        .mask {
+            Rectangle()
+                .overlay(alignment: .bottomTrailing) {
+                    Circle()
+                        .frame(width: 19, height: 19)
+                        .offset(x: 5.5, y: -1.5)
+                        .blendMode(.destinationOut)
+                }
+                .compositingGroup()
+        }
         .overlay(alignment: .bottomTrailing) {
-            timeIcon
+            Image(period.rawValue)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 14, height: 14)
+                .clipShape(Circle())
+                .offset(x: 3, y: -4)
+                .accessibilityHidden(true)
         }
         .onAppear {
-            if entry.flag?.isEmpty ?? true {
+            if entry.photoData == nil && (entry.flag?.isEmpty ?? true) {
                 searchForFlag()
             }
         }
-    }
-
-    private var placeIcon: some View {
-        Circle()
-            .fill(backgroundColor)
-            .frame(width: 45)
-            .overlay {
-                if let flag = entry.flag {
-                    Text(flag)
-                        .font(.largeTitle)
-                } else {
-                    Image(systemName: "clock")
-                        .font(.largeTitle)
-                        .foregroundColor(.secondary)
-                }
-            }
     }
 
     private func photoIcon(data: String) -> some View {
@@ -80,39 +80,27 @@ struct EntryIcon: View {
             }
     }
 
-    private var timeIcon: some View {
-        Image(entry.timeIcon)
-            .resizable()
-            .aspectRatio(contentMode: .fit)
-            .frame(width: 14, height: 14)
-            .background(
-                TransparentBackgroundView()
-                    .frame(width: 18, height: 18)
-                    .cornerRadius(50)
-            )
-            .padding(.bottom, 4)
-            .padding(.trailing, -3)
-    }
-
     /// Entries whose flag was already looked up since launch
-    private static var flagLookups = Set<Int64>()
+    private static var flagLookups: [Int64: String] = [:]
 
     func searchForFlag() {
         // Abbreviations and UTC offsets are not places, so they have no flag.
         // Look up everything else once: the row appears over and over.
         guard let entryId = entry.id,
               !TimeZoneSearchIndex.isAbbreviationOrOffset(entry.city),
-              Self.flagLookups.insert(entryId).inserted else {
+              !entry.timezoneIdentifier.hasPrefix("Etc/"),
+              Self.flagLookups[entryId] != entry.city else {
             return
         }
 
+        Self.flagLookups[entryId] = entry.city
         let geocoder = CLGeocoder()
         geocoder.geocodeAddressString(entry.city) { placemarks, _ in
-            if let placemark = placemarks?.first, placemark.timeZone != nil {
+            if let placemark = placemarks?.first, placemark.timeZone?.identifier == entry.timezoneIdentifier {
                 let countryEmoji = Utils.shared.getCountryEmoji(for: placemark.isoCountryCode ?? "")
                 Task {
                     do {
-                        try await database.setFlag(countryEmoji.isEmpty ? "🌍" : countryEmoji, forEntryId: entryId)
+                        try await database.setFlag(countryEmoji.isEmpty ? "🌍" : countryEmoji, forEntryId: entryId, matchingCity: entry.city)
                     } catch {
                         print("Can't find flag \(error)")
                     }

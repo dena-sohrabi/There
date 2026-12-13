@@ -1,23 +1,64 @@
+import ServiceManagement
 import SwiftUI
 
 struct SettingsButton: View {
     @Environment(\.openWindow) var openWindow
     @Environment(\.openURL) var openURL
     @EnvironmentObject var appState: AppState
+    @EnvironmentObject private var fetcher: Fetcher
+    @EnvironmentObject private var weather: WeatherStore
     @Environment(\.database) var database: AppDatabase
-    @AppStorage("launchAtLogin") private var launchAtLogin = false
+    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var loginFailed = false
+    @State private var showWeather = false
+    @State private var confirmSharing = false
+    @AppStorage("menuClockZone") private var menuClockZone = ""
     @Binding var sortOrder: SortOrder
+
+    private var zones: [String] {
+        var identifiers = Set(fetcher.entries.map(\.timezoneIdentifier))
+        identifiers.insert(menuClockZone)
+        identifiers.remove("Etc/UTC")
+        return identifiers.filter { !$0.isEmpty && TimeZone(identifier: $0) != nil }.sorted()
+    }
 
     var body: some View {
         Menu {
-            Toggle("Launch at Login", isOn: $launchAtLogin)
-                .onChange(of: launchAtLogin) { newValue in
-                    setLaunchAtLogin(newValue)
+            Toggle("Launch at Login", isOn: Binding(
+                get: { launchAtLogin },
+                set: { enabled in
+                    do { try setLaunchAtLogin(enabled) }
+                    catch { loginFailed = true }
+                    launchAtLogin = SMAppService.mainApp.status == .enabled
+                    if SMAppService.mainApp.status == .requiresApproval {
+                        SMAppService.openSystemSettingsLoginItems()
+                    }
                 }
-            Toggle("Ascending order", isOn: Binding(
-                get: { sortOrder == .timeAscending },
-                set: { newValue in
-                    sortOrder = newValue ? .timeAscending : .timeDescending
+            ))
+            Picker("Sort Order", selection: $sortOrder) {
+                Text("Earliest First").tag(SortOrder.timeAscending)
+                Text("Latest First").tag(SortOrder.timeDescending)
+                Text("Manual").tag(SortOrder.manual)
+            }
+            Picker("Menu Bar Clock", selection: $menuClockZone) {
+                Text("Icon Only").tag("")
+                Text("UTC").tag("Etc/UTC")
+                ForEach(zones, id: \.self) { identifier in
+                    Text(identifier.replacingOccurrences(of: "_", with: " ")).tag(identifier)
+                }
+            }
+            Button("Weather…") { showWeather = true }
+            if weather.provider != .off {
+                Button(weather.loading ? "Syncing Weather…" : "Sync Weather Now") { weather.refresh() }
+                    .disabled(weather.loading)
+                if let website = weather.provider.website {
+                    Link("Weather by \(weather.provider.rawValue)", destination: website)
+                }
+            }
+            Toggle("Share Clocks with Raycast", isOn: Binding(
+                get: { appState.sharing },
+                set: { enabled in
+                    if enabled { confirmSharing = true } else { appState.setSharing(false) }
                 }
             ))
 
@@ -26,7 +67,7 @@ struct SettingsButton: View {
                     openURL(URL(string: "https://twitter.com/messages/compose?recipient_id=1434101346110689282")!)
                 }
                 Button("Email Us") {
-                    openAppleMailComposer(to: "support@there.pm",
+                    openMailComposer(to: "support@there.pm",
                                           subject: "Support Request",
                                           body: "Hello, I need assistance with...")
                 }
@@ -66,22 +107,23 @@ struct SettingsButton: View {
                 .font(.body)
         }
         .buttonStyle(SettingsButtonStyle())
-        .onAppear {
-            let enabled = isLaunchAtLoginEnabled()
-            if launchAtLogin != enabled {
-                launchAtLogin = enabled
-            }
+        .onReceive(appState.$menuBarViewIsPresented) { visible in
+            if visible { launchAtLogin = SMAppService.mainApp.status == .enabled }
         }
+        .alert("Failed to update login item registration", isPresented: $loginFailed) {}
+        .popover(isPresented: $showWeather, arrowEdge: .top) {
+            WeatherSettings(store: weather)
+        }
+        .alert("Share clocks with Raycast?", isPresented: $confirmSharing) {
+            Button("Cancel", role: .cancel) {}
+            Button("Share") { appState.setSharing(true) }
+        } message: {
+            Text("There will keep a local file of names, cities, groups and time zones for the Raycast extension. Turning sharing off removes the file.")
+        }
+        .alert("Couldn’t update the Raycast file. Check disk access and try again.", isPresented: $appState.exportFailed) {}
     }
 
-    func openAppleMailComposer(to recipient: String, subject: String? = nil, body: String? = nil) {
-        let appleMailBundleIdentifier = "com.apple.mail"
-
-        guard let appleMailURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: appleMailBundleIdentifier) else {
-            print("Apple Mail not found")
-            return
-        }
-
+    func openMailComposer(to recipient: String, subject: String? = nil, body: String? = nil) {
         var components = URLComponents()
         components.scheme = "mailto"
         components.path = recipient
@@ -103,19 +145,15 @@ struct SettingsButton: View {
             return
         }
 
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = true
-
-        NSWorkspace.shared.open([emailURL], withApplicationAt: appleMailURL, configuration: configuration) { _, error in
-            if let error = error {
-                print("Failed to open Apple Mail: \(error.localizedDescription)")
-            }
-        }
+        openURL(emailURL)
     }
 }
 
 #Preview {
     SettingsButton(sortOrder: .constant(.timeAscending))
+        .environmentObject(AppState())
+        .environmentObject(Fetcher(database: .preview))
+        .environmentObject(WeatherStore())
 }
 
 struct SettingsButtonStyle: ButtonStyle {

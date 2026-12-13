@@ -18,5 +18,9 @@ struct ContentView: View {
 
 #Preview {
     ContentView()
+        .environmentObject(Router())
+        .environmentObject(AppState())
+        .environmentObject(Fetcher(database: .preview))
+        .environmentObject(WeatherStore())
         .frame(width: 300, height: 400)
 }

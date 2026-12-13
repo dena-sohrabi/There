@@ -3,7 +3,6 @@
 import SwiftUI
 
 struct InitialView: View {
-    @Environment(\.database) var database
     @State private var email: String = ""
     @EnvironmentObject var appState: AppState
 
@@ -44,10 +43,7 @@ struct InitialView: View {
     func saveEmail() async -> Bool {
         let success = await signupForThere(email: email)
         if success {
-            Analytics.capture("user_signed_up",
-                              userProperties: ["email": email],
-                              userPropertiesSetOnce: ["date_of_sign_up": Date.now])
-            UserDefaults.standard.set(email, forKey: "userEmail")
+            Analytics.capture("user_signed_up")
             UserDefaults.standard.set(true, forKey: "hasCompletedInitialSetup")
         }
         return success

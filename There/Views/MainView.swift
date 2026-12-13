@@ -3,77 +3,91 @@ import Combine
 import SwiftUI
 
 struct MainView: View {
-    @StateObject private var fetcher = Fetcher()
-    @State private var sortOrder: SortOrder = .timeAscending
-    @Environment(\.database) var database: AppDatabase
+    @EnvironmentObject private var fetcher: Fetcher
+    @EnvironmentObject private var weather: WeatherStore
+    @AppStorage("menuClockZone") private var menuClockZone = ""
+    @AppStorage("clockSortOrder") private var sortOrder: SortOrder = .timeAscending
+    @State private var deleteFailed = false
+    @State private var groupTarget: Int64?
+    @State private var groupName = ""
+
     @EnvironmentObject var router: Router
     @State private var currentDate = Date()
-    @State private var isAtBottom: Bool = false
     @State private var showSlider: Bool = false
     @State var timeOffset: Double = 0
     @EnvironmentObject var appState: AppState
 
     var body: some View {
-        let sortedEntries = self.sortedEntries
+        let date = currentDate.addingTimeInterval(timeOffset * 3600)
+        let sortedEntries = ClockReading.sorted(fetcher.entries, at: date, order: sortOrder, layout: appState.layout)
         VStack(alignment: sortedEntries.isEmpty ? .center : .leading, spacing: 2) {
-            if sortedEntries.isEmpty {
+            if fetcher.failed {
+                Spacer()
+                PrimaryButton(title: "Try Again") { fetcher.observe(fetcher.database) }
+                Spacer()
+            } else if sortedEntries.isEmpty {
                 Spacer()
                 EmptyTimezoneView()
                 Spacer()
             } else {
                 ScrollView(.vertical) {
                     LazyVStack(spacing: 0) {
-                        ForEach(sortedEntries) { entry in
-                            EntryRow(entry: entry, currentDate: currentDate, timeOffset: $timeOffset)
-                                .contextMenu {
-                                    Button("Edit") {
-                                        router.setActiveRoute(to: .editTimeZone(entryId: entry.id))
+                        ForEach(appState.layout.sections(sortedEntries), id: \.name) { section in
+                            if !appState.layout.groups.isEmpty {
+                                Text(section.name.isEmpty ? "Other" : section.name)
+                                    .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, 8).padding(.top, 6)
+                            }
+                            ForEach(section.clocks) { reading in
+                                EntryRow(reading: reading, weather: showSlider ? nil : weather.summary(for: reading.entry))
+                                    .contextMenu {
+                                        actions(for: reading, in: section.clocks, all: sortedEntries)
                                     }
-                                    Button("Delete", role: .destructive) {
-                                        deleteEntry(entry)
-                                    }
-                                }
-
-                                .id(entry.id)
+                            }
                         }
-                        .animation(.easeInOut(duration: 0.1), value: sortedEntries.count)
-                        Color.clear
-                            .frame(height: 2)
-                            .onAppear {
-                                isAtBottom = true
-                            }
-                            .onDisappear {
-                                isAtBottom = false
-                            }
                     }
                     .padding(.horizontal, 6)
+                    .padding(.bottom, 22)
                 }
                 .scrollIndicators(.hidden)
+                .mask {
+                    VStack(spacing: 0) {
+                        Rectangle()
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 22)
+                    }
+                }
+                .padding(.bottom, -8)
             }
             if showSlider {
-                EntryTimeSlider(timeOffset: $timeOffset)
+                EntryTimeSlider(timeOffset: $timeOffset, currentDate: currentDate)
                     .onDisappear {
                         withAnimation {
                             timeOffset = 0.0
                         }
                     }
             }
-            BottomBarView(isAtBottom: $isAtBottom, sortOrder: $sortOrder, showSlider: $showSlider)
+            BottomBarView(sortOrder: $sortOrder, showSlider: $showSlider)
         }
         .frame(maxHeight: .infinity)
         .padding(.top, 6)
-        .task {
-            // Times show hours and minutes, so tick on each minute boundary
-            while !Task.isCancelled {
-                currentDate = Date()
-                let secondsIntoMinute = currentDate.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 60)
-                try? await Task.sleep(for: .seconds(60 - secondsIntoMinute))
+        .alert("Couldn’t delete entry", isPresented: $deleteFailed) {}
+        .alert("New Group", isPresented: Binding(get: { groupTarget != nil }, set: { if !$0 { groupTarget = nil } }), presenting: groupTarget) { id in
+            TextField("Group name", text: $groupName)
+            Button("Cancel", role: .cancel) {}
+            Button("Create") {
+                appState.layout.groups[id] = groupName.trimmingCharacters(in: .whitespacesAndNewlines)
             }
+            .disabled(groupName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
-        .onReceive(appState.$menuBarViewIsPresented) { isPresented in
-            if isPresented {
-                currentDate = Date()
+        .task(id: appState.menuBarViewIsPresented) {
+            guard appState.menuBarViewIsPresented else {
+                timeOffset = 0
+                showSlider = false
+                return
             }
+            await TimeFormatting.eachMinute { currentDate = $0 }
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)) { _ in
             currentDate = Date()
@@ -81,43 +95,53 @@ struct MainView: View {
         .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
             currentDate = Date()
         }
-        .task {
-            Analytics.identify(userProperties: ["email": UserDefaults.standard.string(forKey: "userEmail") ?? ""])
-        }
     }
 
-    private var sortedEntries: [Entry] {
-        // Compute each entry's offset once instead of on every comparison
-        let now = Date()
-        let entries = fetcher.entries.map { (entry: $0, offset: $0.timeDifferenceMinutes(at: now)) }
-
-        let sorted: [(entry: Entry, offset: Int)]
-        switch sortOrder {
-        case .timeAscending:
-            sorted = entries.sorted {
-                if $0.offset == $1.offset {
-                    return $0.entry.name.localizedCaseInsensitiveCompare($1.entry.name) == .orderedAscending
-                }
-                return $0.offset < $1.offset
-            }
-        case .timeDescending:
-            sorted = entries.sorted {
-                if $0.offset == $1.offset {
-                    return $0.entry.name.localizedCaseInsensitiveCompare($1.entry.name) == .orderedDescending
-                }
-                return $0.offset > $1.offset
+    @ViewBuilder
+    private func actions(for reading: ClockReading, in section: [ClockReading], all: [ClockReading]) -> some View {
+        let entry = reading.entry
+        Button("Edit") { router.setActiveRoute(to: .editTimeZone(entryId: entry.id)) }
+        if reading.isValid {
+            let selected = menuClockZone == entry.timezoneIdentifier
+            Button(selected ? "Remove from Menu Bar" : "Show in Menu Bar") {
+                menuClockZone = selected ? "" : entry.timezoneIdentifier
             }
         }
-        return sorted.map(\.entry)
+        if let id = entry.id {
+            Divider()
+            Button("Move Up") {
+                appState.layout.move(id, by: -1, in: all)
+                sortOrder = .manual
+            }.disabled(section.first?.id == id)
+            Button("Move Down") {
+                appState.layout.move(id, by: 1, in: all)
+                sortOrder = .manual
+            }.disabled(section.last?.id == id)
+            Menu("Move to Group") {
+                ForEach(appState.layout.names, id: \.self) { name in
+                    Button(name) { appState.layout.groups[id] = name }
+                        .disabled(appState.layout.groups[id] == name)
+                }
+                Button("New Group…") {
+                    groupName = ""
+                    groupTarget = id
+                }
+                if appState.layout.groups[id] != nil {
+                    Button("Remove from Group") { appState.layout.groups[id] = nil }
+                }
+            }
+        }
+        Divider()
+        Button("Delete", role: .destructive) { deleteEntry(entry) }
     }
 
     private func deleteEntry(_ entry: Entry) {
         guard let entryId = entry.id else { return }
         Task {
             do {
-                try await database.deleteEntry(id: entryId)
+                try await fetcher.database.deleteEntry(id: entryId)
             } catch {
-                print("Can't delete entry \(error)")
+                deleteFailed = true
             }
         }
     }
@@ -125,11 +149,16 @@ struct MainView: View {
 
 #Preview {
     MainView()
+        .environmentObject(Fetcher(database: .preview))
+        .environmentObject(WeatherStore())
+        .environmentObject(Router())
+        .environmentObject(AppState())
         .frame(width: 400, height: 400)
 }
 
 struct EntryTimeSlider: View {
     @Binding var timeOffset: Double
+    let currentDate: Date
     @State private var previousValue: Double = 0
     @State var currentHour: Double = Date().hour
 
@@ -159,7 +188,7 @@ struct EntryTimeSlider: View {
             Slider(value: $currentHour, in: 0 ... 23.5, step: 0.5)
                 .onChange(of: currentHour) { newValue in
                     withAnimation {
-                        timeOffset = newValue - Date().hour
+                        timeOffset = newValue - currentDate.hour
                         if Int(newValue) != Int(previousValue) {
                             performHapticFeedback()
                         }
@@ -169,11 +198,10 @@ struct EntryTimeSlider: View {
         }
         .padding(.vertical, 8)
         .padding(.horizontal, 16)
-        .background(Color(NSColor.windowBackgroundColor))
     }
 
     private func formattedTime() -> String {
-        TimeFormatting.shortTime(Date().addingTimeInterval(timeOffset * 3600))
+        TimeFormatting.shortTime(currentDate.addingTimeInterval(timeOffset * 3600))
     }
 
     private func performHapticFeedback() {

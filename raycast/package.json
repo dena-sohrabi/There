@@ -1,0 +1,43 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "there-clocks",
+  "title": "There",
+  "description": "Search your There clocks and copy the current time for a person or city.",
+  "icon": "there.png",
+  "author": "dena-sohrabi",
+  "license": "MIT",
+  "platforms": ["macOS"],
+  "categories": ["Productivity"],
+  "preferences": [
+    {
+      "name": "preview",
+      "title": "Clock Source",
+      "type": "checkbox",
+      "label": "Use There Preview",
+      "description": "Read the isolated preview clocks instead of the installed app.",
+      "required": false,
+      "default": false
+    }
+  ],
+  "commands": [
+    {
+      "name": "clocks",
+      "title": "Search Clocks",
+      "description": "Find people, groups and cities in There",
+      "mode": "view"
+    }
+  ],
+  "dependencies": {
+    "@raycast/api": "2.16.2"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "typescript": "^5.9.3"
+  },
+  "scripts": {
+    "build": "ray build -e dist",
+    "dev": "ray develop",
+    "check": "tsc --noEmit"
+  }
+}

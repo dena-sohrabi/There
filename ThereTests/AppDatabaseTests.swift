@@ -107,10 +107,52 @@ struct AppDatabaseTests {
         let entry = try await database.saveEntry(Entry(type: .person, name: "A", city: "Paris", timezoneIdentifier: "Europe/Paris"))
         let id = try #require(entry.id)
 
-        try await database.setFlag("🇫🇷", forEntryId: id)
+        try await database.setFlag("🇫🇷", forEntryId: id, matchingCity: entry.city)
 
         let fetched = try await database.entry(id: id)
         #expect(fetched?.flag == "🇫🇷")
         #expect(fetched?.name == "A")
+    }
+}
+
+extension AppDatabaseTests {
+    @Test func staleFlagDoesNotOverwriteNewCity() async throws {
+        var entry = try await database.saveEntry(Entry(type: .place, name: "", city: "Paris", timezoneIdentifier: "Europe/Paris"))
+        let id = try #require(entry.id)
+        entry.city = "Tokyo"
+        entry.timezoneIdentifier = "Asia/Tokyo"
+        try await database.saveEntry(entry)
+        try await database.setFlag("🇫🇷", forEntryId: id, matchingCity: "Paris")
+        #expect(try await database.entry(id: id)?.flag == nil)
+    }
+
+    @Test func failedPhotoReplacementPreservesOldFileAndCleansNewOne() async throws {
+        let original = try imageStore.save(makeImage(width: 16, height: 16))
+        let entry = try await database.saveEntry(Entry(type: .person, name: "A", city: "Paris", timezoneIdentifier: "Europe/Paris", photoData: original))
+        try await database.dbWriter.write { db in
+            try db.execute(sql: "CREATE TRIGGER failUpdate BEFORE UPDATE ON entry BEGIN SELECT RAISE(ABORT, 'test'); END")
+        }
+        do {
+            try await database.saveEntry(entry, newPhoto: makeImage(width: 24, height: 24))
+            Issue.record("Expected a failed update")
+        } catch is DatabaseError {}
+        let folder = directory.appendingPathComponent("Photos")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == [original])
+        let id = try #require(entry.id)
+        #expect(try await database.entry(id: id)?.photoData == original)
+    }
+}
+
+extension AppDatabaseTests {
+    @Test func photoCleanupStaysInsidePhotoStorage() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appendingPathComponent("keep.png")
+        try Data([1]).write(to: file)
+        let store = ImageStore(directory: directory.appendingPathComponent("Photos"), legacyDirectory: directory.appendingPathComponent("Legacy"))
+        store.delete(file.absoluteString)
+        store.delete("../keep.png")
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        #expect(store.url(for: "..") == nil)
+        #expect(store.url(for: "db.sqlite") == nil)
     }
 }

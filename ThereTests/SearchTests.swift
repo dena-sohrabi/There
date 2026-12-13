@@ -25,7 +25,7 @@ struct SearchTests {
         #expect(await pst.getTimeZone()?.identifier == "America/Los_Angeles")
 
         let offsets = TimeZoneSearchIndex.results(for: "UTC+5")
-        #expect(offsets.map(\.title) == ["UTC", "UTC+5", "UTC+5:30"].filter { $0 != "UTC" })
+        #expect(offsets.map(\.title) == ["UTC+5", "UTC+5:30", "UTC+5:45"])
         #expect(offsets.allSatisfy { $0.type == .utcOffset })
     }
 
@@ -60,10 +60,10 @@ struct SearchTests {
     }
 
     @Test func timeDifferenceText() {
-        #expect(EntryRow.timeDifferenceText(minutes: 0) == "same time")
-        #expect(EntryRow.timeDifferenceText(minutes: 330) == "+5.5 hrs")
-        #expect(EntryRow.timeDifferenceText(minutes: -210) == "-3.5 hrs")
-        #expect(EntryRow.timeDifferenceText(minutes: 60) == "+1.0 hrs")
+        #expect(ClockReading.offsetText(minutes: 0) == "same time")
+        #expect(ClockReading.offsetText(minutes: 330) == "+5.5 hrs")
+        #expect(ClockReading.offsetText(minutes: -210) == "-3.5 hrs")
+        #expect(ClockReading.offsetText(minutes: 60) == "+1.0 hrs")
     }
 
     @Test @MainActor func shortTimeUsesTheGivenTimeZone() {
@@ -75,5 +75,36 @@ struct SearchTests {
         #expect(kolkata.contains("5:30"))
         // Cached formatters keep giving the same answer
         #expect(TimeFormatting.shortTime(date, timeZoneIdentifier: "Etc/UTC") == utc)
+    }
+}
+
+extension SearchTests {
+    @Test func exactOffsetComesBeforeLongerPrefixes() {
+        #expect(TimeZoneSearchIndex.results(for: "UTC-1").first?.title == "UTC-1")
+    }
+
+    @Test func fractionalOffsetsAreFixedAndRoundTrip() throws {
+        for (query, minutes) in [("UTC +05:45", 345), ("GMT−03:30", -210), ("UTC+13:00", 780), ("UTC+12:45", 765)] {
+            let result = try #require(TimeZoneSearchIndex.results(for: query).first)
+            let zone = try #require(result.identifier.flatMap(TimeZone.init(identifier:)))
+            for instant in [Date(timeIntervalSince1970: 1_609_459_200), Date(timeIntervalSince1970: 1_625_097_600)] {
+                #expect(zone.secondsFromGMT(for: instant) == minutes * 60)
+            }
+        }
+    }
+
+    @MainActor @Test func queryNeverShowsPreviousResultsDuringDebounce() {
+        let search = SearchCompleter()
+        let defaults = search.results
+        search.queryFragment = "Paris"
+        #expect(search.results.first?.title == "Paris")
+        search.queryFragment = "zzzzzzzzzzzz"
+        #expect(search.results.isEmpty)
+        #expect(search.isSearching)
+        search.queryFragment = "UTC+5:45"
+        #expect(search.results.first?.title == "UTC+5:45")
+        #expect(!search.isSearching)
+        search.queryFragment = ""
+        #expect(search.results == defaults)
     }
 }

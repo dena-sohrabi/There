@@ -1,6 +1,7 @@
 import Foundation
 import PostHog
 
+@MainActor
 enum Analytics {
     private static let enabledKey = "analyticsEnabled"
     private static var isConfigured = false
@@ -13,6 +14,10 @@ enum Analytics {
         UserDefaults.standard.set(enabled, forKey: enabledKey)
         if enabled {
             setupIfNeeded()
+        } else if isConfigured {
+            PostHogSDK.shared.optOut()
+            PostHogSDK.shared.close()
+            isConfigured = false
         }
     }
 
@@ -33,19 +38,14 @@ enum Analytics {
         let host = configValue(for: "POSTHOG_HOST") ?? "https://eu.i.posthog.com"
         let config = PostHogConfig(apiKey: apiKey, host: host)
         PostHogSDK.shared.setup(config)
+        PostHogSDK.shared.optIn()
         isConfigured = true
         return true
     }
 
-    static func capture(_ event: String, properties: [String: Any]? = nil, userProperties: [String: Any]? = nil, userPropertiesSetOnce: [String: Any]? = nil) {
+    static func capture(_ event: String) {
         guard setupIfNeeded() else { return }
-        PostHogSDK.shared.capture(event, properties: properties, userProperties: userProperties, userPropertiesSetOnce: userPropertiesSetOnce)
-    }
-
-    static func identify(userId: String? = nil, userProperties: [String: Any]? = nil) {
-        guard setupIfNeeded() else { return }
-        let id = userId ?? PostHogSDK.shared.getAnonymousId()
-        PostHogSDK.shared.identify(id, userProperties: userProperties ?? [:])
+        PostHogSDK.shared.capture(event)
     }
 
     private static func configValue(for key: String) -> String? {

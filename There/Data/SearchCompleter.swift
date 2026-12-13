@@ -37,36 +37,18 @@ enum TimeZoneSearchIndex {
         ("UTC", "Coordinated Universal Time", "Etc/UTC"),
     ]
 
-    static let utcOffsets: [(offset: String, identifier: String)] = [
-        ("UTC+0", "Etc/GMT"),
-        ("UTC-1", "Etc/GMT+1"),
-        ("UTC-2", "Etc/GMT+2"),
-        ("UTC-3", "Etc/GMT+3"),
-        ("UTC-4", "Etc/GMT+4"),
-        ("UTC-5", "Etc/GMT+5"),
-        ("UTC-6", "Etc/GMT+6"),
-        ("UTC-7", "Etc/GMT+7"),
-        ("UTC-8", "Etc/GMT+8"),
-        ("UTC-9", "Etc/GMT+9"),
-        ("UTC-10", "Etc/GMT+10"),
-        ("UTC-11", "Etc/GMT+11"),
-        ("UTC-12", "Etc/GMT+12"),
-        ("UTC+1", "Etc/GMT-1"),
-        ("UTC+2", "Etc/GMT-2"),
-        ("UTC+3", "Etc/GMT-3"),
-        ("UTC+4", "Etc/GMT-4"),
-        ("UTC+5", "Etc/GMT-5"),
-        ("UTC+5:30", "Asia/Kolkata"),
-        ("UTC+6", "Etc/GMT-6"),
-        ("UTC+7", "Etc/GMT-7"),
-        ("UTC+8", "Etc/GMT-8"),
-        ("UTC+9", "Etc/GMT-9"),
-        ("UTC+10", "Etc/GMT-10"),
-        ("UTC+11", "Etc/GMT-11"),
-        ("UTC+12", "Etc/GMT-12"),
-        ("UTC+13", "Pacific/Apia"),
-        ("UTC+14", "Pacific/Kiritimati"),
-    ]
+    // Fixed offsets must stay fixed even if a country changes its DST rules.
+    static let utcOffsets: [(offset: String, identifier: String)] = {
+        let fractions = [-570, -210, 210, 270, 330, 345, 390, 525, 570, 630, 765]
+        let minutes = (-12...14).map { $0 * 60 } + fractions
+        return minutes.sorted().compactMap { value in
+            guard let zone = TimeZone(secondsFromGMT: value * 60) else { return nil }
+            let sign = value < 0 ? "-" : "+"
+            let remainder = abs(value) % 60
+            let suffix = remainder == 0 ? "" : String(format: ":%02d", remainder)
+            return ("UTC\(sign)\(abs(value) / 60)\(suffix)", zone.identifier)
+        }
+    }()
 
     private static let identifierResultLimit = 15
 
@@ -77,7 +59,8 @@ enum TimeZoneSearchIndex {
                 return nil
             }
             let lowered = identifier.lowercased()
-            return (lowered + "\n" + lowered.replacingOccurrences(of: "_", with: " "), result)
+            let name = TimeZone(identifier: identifier)?.localizedName(for: .standard, locale: Locale(identifier: "en")) ?? ""
+            return (lowered + "\n" + lowered.replacingOccurrences(of: "_", with: " ") + "\n" + name.lowercased(), result)
         }
 
     /// Whether the text is one of the abbreviations or UTC offsets, which
@@ -88,7 +71,19 @@ enum TimeZoneSearchIndex {
 
     /// Abbreviation, UTC offset and identifier matches for the query.
     static func results(for query: String) -> [TimeZoneSearchResult] {
-        let loweredQuery = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        var loweredQuery = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            .folding(options: .diacriticInsensitive, locale: nil)
+        if loweredQuery.hasPrefix("utc") || loweredQuery.hasPrefix("gmt") {
+            let suffix = loweredQuery.dropFirst(3).replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "−", with: "-")
+            if suffix.first == "+" || suffix.first == "-" {
+                loweredQuery = "utc" + suffix
+                if loweredQuery.dropFirst(4).count > 1, loweredQuery.dropFirst(4).first == "0",
+                   loweredQuery.dropFirst(5).first?.isNumber == true {
+                    loweredQuery.remove(at: loweredQuery.index(loweredQuery.startIndex, offsetBy: 4))
+                }
+                if loweredQuery.hasSuffix(":00") { loweredQuery.removeLast(3) }
+            }
+        }
         guard !loweredQuery.isEmpty else {
             return []
         }
@@ -110,6 +105,11 @@ enum TimeZoneSearchIndex {
             }
         }
 
+        // Pressing Return accepts the first item. UTC-1 must precede UTC-12.
+        if let index = results.firstIndex(where: { $0.title.lowercased() == loweredQuery }), index > 0 {
+            let exact = results.remove(at: index)
+            results.insert(exact, at: 0)
+        }
         return results
     }
 }
@@ -185,12 +185,17 @@ struct TimeZoneSearchResult: Identifiable, Equatable {
         self.init(title: location.replacingOccurrences(of: "_", with: " "), subtitle: String(region), identifier: identifier, type: .city)
     }
 
+    var locationName: String {
+        guard type == .city, !subtitle.isEmpty, subtitle != title else { return title }
+        return "\(title), \(subtitle)"
+    }
+
     init(mapItem: MKMapItem) {
         let placemark = mapItem.placemark
         self.init(
             title: placemark.locality ?? placemark.name ?? "",
             subtitle: placemark.country ?? "",
-            identifier: placemark.timeZone?.identifier,
+            identifier: (mapItem.timeZone ?? placemark.timeZone)?.identifier,
             type: .city,
             countryCode: placemark.isoCountryCode,
             region: placemark.region,
@@ -231,22 +236,17 @@ enum TimeZoneSearchResultType {
 
 extension TimeZone {
     static func timeZone(for location: CLLocation) async -> TimeZone? {
-           let geocoder = CLGeocoder()
-           do {
-               let placemarks = try await geocoder.reverseGeocodeLocation(location)
-               return placemarks.first?.timeZone
-           } catch {
-               print("Geocoding error: \(error.localizedDescription)")
-               return nil
-           }
-       }
+        let matches = try? await CLGeocoder().reverseGeocodeLocation(location)
+        return matches?.first?.timeZone
+    }
 }
 
 // MARK: - Search completer
 
 @MainActor
 final class SearchCompleter: ObservableObject {
-    @Published var results: [TimeZoneSearchResult] = []
+    @Published private(set) var isSearching = false
+    @Published private(set) var results: [TimeZoneSearchResult] = []
     @Published var queryFragment: String = "" {
         didSet {
             updateResults(for: queryFragment)
@@ -276,29 +276,32 @@ final class SearchCompleter: ObservableObject {
         results = defaultResults
     }
 
-    private func updateResults(for query: String) {
+    func cancel() {
         searchTask?.cancel()
         timeZoneSearchCompiler.cancel()
+        isSearching = false
+    }
 
+    private func updateResults(for query: String) {
+        cancel()
         let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedQuery.isEmpty else {
             results = defaultResults
             return
         }
 
+        let localResults = TimeZoneSearchIndex.results(for: trimmedQuery)
+        results = localResults
+        if localResults.first?.type == .utcOffset { return }
+
+        isSearching = true
         searchTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled, let self else { return }
-
-            // Local matches need no network, so show them right away
-            let localResults = TimeZoneSearchIndex.results(for: trimmedQuery)
-            if !localResults.isEmpty {
-                self.results = localResults
-            }
-
             let mapResults = await self.timeZoneSearchCompiler.mapResults(for: trimmedQuery)
             guard !Task.isCancelled else { return }
-            self.results = Self.uniqued(localResults + mapResults)
+            self.results = Self.uniqued(localResults + mapResults.filter { !$0.title.isEmpty })
+            self.isSearching = false
         }
     }
 
