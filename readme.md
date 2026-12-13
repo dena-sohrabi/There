@@ -20,6 +20,10 @@ brew install --cask there
 
 ## Using There 2.1
 
+Starting with 2.1.1, There checks for updates in the background and installs them when you quit. Use **Check for Updates…** in the gear menu to check right away. **Automatic Updates** lets you turn checking and installation on or off separately.
+
+Upgrading from 2.1.0 or earlier? [Download There.zip](https://github.com/dena-sohrabi/There/releases/latest/download/There.zip), quit There, and replace the copy in Applications once to enable future updates.
+
 - **Menu bar:** Choose UTC or a saved zone under **Settings → Menu Bar Clock**, or right-click a clock and choose **Show in Menu Bar**. The selected time appears beside There’s icon and stays live when you use the time slider. Choose **Icon Only** to hide the time.
 - **Organize:** Right-click a clock to move it up or down within its group, create a group, or move it between groups. Moving switches to manual order. Settings remembers the last sort mode.
 - **Weather:** Choose **Settings → Weather** to opt in. Apple resolves saved cities; the selected provider receives rounded city coordinates, not contact names. Raw offsets and abbreviations are skipped. [Open-Meteo](https://open-meteo.com/) needs no key for noncommercial use. [OpenWeather](https://openweathermap.org/) and [WeatherAPI](https://www.weatherapi.com/) use your own key, stored in Keychain. Conditions refresh when enabled, at launch and at 8 AM local time while There runs, or with **Sync Weather Now**. The slider hides current conditions during time previews.
@@ -31,8 +35,16 @@ We want to keep the app as simple as possible. But here are the things we're con
 
 - [ ] Widgets
 - [x] Time slider to view future/past times
-- [ ] Auto-update
+- [x] Auto-update
 - [ ] Apple Script API for third-party integrations i.e. Raycast
+
+## Publishing a Mac update
+
+1. Increment both the marketing version and the build number. Sparkle compares build numbers.
+2. Export a universal Developer ID archive, notarize it, and staple the ticket. Keep the original Sparkle key in Keychain under the account `pm.there.There.sparkle`. A replacement key will not verify against installed apps.
+3. Run `bash scripts/prepare-update.sh /path/to/There.app /path/to/DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin /path/to/new-release-folder`. Use the stapled app. The script packages it, signs the feed and archive, and verifies both with the public key in the app.
+4. Attach **both** `There.zip` and `appcast.xml` to the draft GitHub release tagged `v<marketing version>`. Publish it as the latest stable release only after both assets are attached. Editing the feed or repackaging the app invalidates the signatures.
+5. Download both assets from `https://github.com/dena-sohrabi/There/releases/latest/download/` and run `swift scripts/verify-update.swift /path/to/There.app/Contents/Info.plist /path/to/download-folder`.
 
 ## Contributions
 

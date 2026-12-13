@@ -122,6 +122,7 @@ private struct DatabaseView: View {
 final class AppState: ObservableObject {
     static let shared = AppState()
     let weather = WeatherStore()
+    @Published var updates: AppUpdates?
     @Published private(set) var fetcher: Fetcher?
     @Published private(set) var failed = false
     @Published var layout: ClockLayout = UserDefaults.standard.data(forKey: "clockLayout")
@@ -199,6 +200,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_: Notification) {
         guard NSClassFromString("XCTestCase") == nil else { return }
+        #if !DEBUG
+        AppState.shared.updates = AppUpdates()
+        #endif
         Analytics.setupIfNeeded()
         AppState.shared.load()
         NotificationCenter.default.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: .main) { _ in

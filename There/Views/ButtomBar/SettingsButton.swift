@@ -62,6 +62,10 @@ struct SettingsButton: View {
                 }
             ))
 
+            if let updates = appState.updates {
+                UpdateMenu(updates: updates)
+            }
+
             Section("Support") {
                 Button("DM on X") {
                     openURL(URL(string: "https://twitter.com/messages/compose?recipient_id=1434101346110689282")!)
