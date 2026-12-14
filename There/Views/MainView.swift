@@ -7,9 +7,6 @@ struct MainView: View {
     @EnvironmentObject private var weather: WeatherStore
     @AppStorage("menuClockZone") private var menuClockZone = ""
     @AppStorage("clockSortOrder") private var sortOrder: SortOrder = .timeAscending
-    @State private var deleteFailed = false
-    @State private var groupTarget: Int64?
-    @State private var groupName = ""
 
     @EnvironmentObject var router: Router
     @State private var currentDate = Date()
@@ -20,6 +17,7 @@ struct MainView: View {
     var body: some View {
         let date = currentDate.addingTimeInterval(timeOffset * 3600)
         let sortedEntries = ClockReading.sorted(fetcher.entries, at: date, order: sortOrder, layout: appState.layout)
+        let items = listItems(sortedEntries)
         VStack(alignment: sortedEntries.isEmpty ? .center : .leading, spacing: 2) {
             if fetcher.failed {
                 Spacer()
@@ -28,40 +26,58 @@ struct MainView: View {
             } else if sortedEntries.isEmpty {
                 Spacer()
                 EmptyTimezoneView()
+                    .transition(.opacity.combined(with: .scale(scale: 0.92)))
                 Spacer()
             } else {
-                ScrollView(.vertical) {
-                    LazyVStack(spacing: 0) {
-                        ForEach(appState.layout.sections(sortedEntries), id: \.name) { section in
-                            if !appState.layout.groups.isEmpty {
-                                Text(section.name.isEmpty ? "Other" : section.name)
-                                    .font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.horizontal, 8).padding(.top, 6)
-                            }
-                            ForEach(section.clocks) { reading in
-                                EntryRow(reading: reading, weather: showSlider ? nil : weather.summary(for: reading.entry))
-                                    .contextMenu {
-                                        actions(for: reading, in: section.clocks, all: sortedEntries)
-                                    }
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical) {
+                        LazyVStack(spacing: 0) {
+                            // One flat ForEach: a lazy stack needs one view per
+                            // element, or rows in a group stop updating.
+                            ForEach(items) { item in
+                                switch item {
+                                case let .header(name):
+                                    Text(name.isEmpty ? "Other" : name)
+                                        .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.horizontal, 8).padding(.top, 6)
+                                        .transition(.opacity)
+                                case let .clock(reading, peers):
+                                    EntryRow(reading: reading,
+                                             weather: showSlider ? nil : weather.summary(for: reading.entry),
+                                             highlighted: reading.id != nil && appState.highlightedEntry == reading.id)
+                                        .contextMenu {
+                                            actions(for: reading, in: peers, all: sortedEntries)
+                                        }
+                                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                                }
                             }
                         }
+                        .padding(.horizontal, 6)
+                        .padding(.bottom, 22)
+                        // Adding, deleting, moving, grouping and re-sorting all
+                        // change the order of ids; a minute tick doesn't.
+                        .animation(Self.listAnimation, value: items.map(\.id))
                     }
-                    .padding(.horizontal, 6)
-                    .padding(.bottom, 22)
-                }
-                .scrollIndicators(.hidden)
-                .mask {
-                    VStack(spacing: 0) {
-                        Rectangle()
-                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                            .frame(height: 22)
+                    .scrollIndicators(.hidden)
+                    .mask {
+                        VStack(spacing: 0) {
+                            Rectangle()
+                            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                                .frame(height: 22)
+                        }
+                    }
+                    .task(id: appState.highlightedEntry) {
+                        await flashHighlightedEntry(proxy)
                     }
                 }
-                .padding(.bottom, -8)
+                .transition(.opacity)
+                // Rows fade under the bottom bar, but not under the slider's labels.
+                .padding(.bottom, showSlider ? 0 : -8)
             }
             if showSlider {
                 EntryTimeSlider(timeOffset: $timeOffset, currentDate: currentDate)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
                     .onDisappear {
                         withAnimation {
                             timeOffset = 0.0
@@ -72,15 +88,7 @@ struct MainView: View {
         }
         .frame(maxHeight: .infinity)
         .padding(.top, 6)
-        .alert("Couldn’t delete entry", isPresented: $deleteFailed) {}
-        .alert("New Group", isPresented: Binding(get: { groupTarget != nil }, set: { if !$0 { groupTarget = nil } }), presenting: groupTarget) { id in
-            TextField("Group name", text: $groupName)
-            Button("Cancel", role: .cancel) {}
-            Button("Create") {
-                appState.layout.groups[id] = groupName.trimmingCharacters(in: .whitespacesAndNewlines)
-            }
-            .disabled(groupName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
+        .animation(Self.listAnimation, value: sortedEntries.isEmpty)
         .task(id: appState.menuBarViewIsPresented) {
             guard appState.menuBarViewIsPresented else {
                 timeOffset = 0
@@ -94,6 +102,39 @@ struct MainView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
             currentDate = Date()
+        }
+    }
+
+    private static let listAnimation = Animation.spring(response: 0.35, dampingFraction: 0.86)
+
+    /// Scrolls to the clock just added or edited and fades its highlight.
+    private func flashHighlightedEntry(_ proxy: ScrollViewProxy) async {
+        guard let id = appState.highlightedEntry else { return }
+        // Let the list settle after navigating back.
+        try? await Task.sleep(nanoseconds: 250_000_000)
+        withAnimation(Self.listAnimation) { proxy.scrollTo("clock:\(id)") }
+        try? await Task.sleep(nanoseconds: 1_100_000_000)
+        guard appState.highlightedEntry == id else { return }
+        withAnimation(.easeOut(duration: 0.6)) { appState.highlightedEntry = nil }
+    }
+
+    private enum ListItem: Identifiable {
+        case header(String)
+        case clock(ClockReading, peers: [ClockReading])
+
+        var id: String {
+            switch self {
+            case let .header(name): return "group:" + name
+            case let .clock(reading, _): return "clock:\(reading.id ?? -1)"
+            }
+        }
+    }
+
+    private func listItems(_ readings: [ClockReading]) -> [ListItem] {
+        let showHeaders = !appState.layout.groups.isEmpty
+        return appState.layout.sections(readings).flatMap { section in
+            let header: [ListItem] = showHeaders ? [.header(section.name)] : []
+            return header + section.clocks.map { ListItem.clock($0, peers: section.clocks) }
         }
     }
 
@@ -123,8 +164,9 @@ struct MainView: View {
                         .disabled(appState.layout.groups[id] == name)
                 }
                 Button("New Group…") {
-                    groupName = ""
-                    groupTarget = id
+                    appState.prompt = Prompt(title: "New Group", placeholder: "Group name", confirmTitle: "Create") { name in
+                        appState.layout.groups[id] = name
+                    }
                 }
                 if appState.layout.groups[id] != nil {
                     Button("Remove from Group") { appState.layout.groups[id] = nil }
@@ -141,7 +183,8 @@ struct MainView: View {
             do {
                 try await fetcher.database.deleteEntry(id: entryId)
             } catch {
-                deleteFailed = true
+                appState.prompt = Prompt(title: "Couldn’t delete \(entry.displayName)",
+                                         message: error.localizedDescription)
             }
         }
     }

@@ -106,7 +106,11 @@ struct ClockReading: Identifiable {
         let ranks = Dictionary(layout.order.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: min)
         return entries.map { ClockReading(entry: $0, date: date) }.sorted {
             if order == .manual {
-                return ($0.id.flatMap { ranks[$0] } ?? .max) < ($1.id.flatMap { ranks[$0] } ?? .max)
+                // Clocks added since the last move have no rank yet. Order
+                // them by name below the placed ones so they don't shuffle.
+                let lhs = $0.id.flatMap { ranks[$0] } ?? .max, rhs = $1.id.flatMap { ranks[$0] } ?? .max
+                if lhs != rhs { return lhs < rhs }
+                return $0.entry.displayName.localizedCaseInsensitiveCompare($1.entry.displayName) == .orderedAscending
             }
             if $0.isValid != $1.isValid { return $0.isValid }
             if $0.minutes != $1.minutes {

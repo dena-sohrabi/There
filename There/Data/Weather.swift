@@ -120,11 +120,46 @@ enum WeatherProvider: String, CaseIterable {
     }
 }
 
+enum TemperatureUnit: String, CaseIterable {
+    case automatic, celsius, fahrenheit
+
+    static let storageKey = "temperatureUnit"
+
+    /// The unit the Mac's region uses for weather: °F in the US, °C elsewhere.
+    static var regional: UnitTemperature {
+        Locale.current.measurementSystem == .us ? .fahrenheit : .celsius
+    }
+
+    var unit: UnitTemperature {
+        switch self {
+        case .automatic: return Self.regional
+        case .celsius: return .celsius
+        case .fahrenheit: return .fahrenheit
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .automatic: return "Automatic (\(Self.regional == .fahrenheit ? "°F" : "°C"))"
+        case .celsius: return "Celsius (°C)"
+        case .fahrenheit: return "Fahrenheit (°F)"
+        }
+    }
+}
+
 struct WeatherSummary: Equatable {
     let celsius: Double
     let condition: String
-    var label: String {
-        let temperature = celsius.formatted(.number.precision(.fractionLength(0))) + "°C"
+
+    func temperature(in unit: TemperatureUnit = .automatic) -> String {
+        Measurement(value: celsius, unit: UnitTemperature.celsius)
+            .converted(to: unit.unit)
+            .formatted(.measurement(width: .abbreviated, usage: .asProvided,
+                                    numberFormatStyle: .number.precision(.fractionLength(0))))
+    }
+
+    func label(in unit: TemperatureUnit = .automatic) -> String {
+        let temperature = temperature(in: unit)
         return condition.isEmpty ? temperature : "\(temperature) \(condition)"
     }
 }
@@ -140,11 +175,22 @@ struct WeatherCity: Hashable {
         zone = entry.timezoneIdentifier
     }
 
+    fileprivate init(city: String, zone: String) {
+        self.city = city
+        self.zone = zone
+    }
+
+    fileprivate var storageKey: String { city + "\n" + zone }
+
     func coordinates() async throws -> CLLocationCoordinate2D {
         let address = city.hasSuffix(", " + String(zone.prefix { $0 != "/" }))
             ? String(city.prefix { $0 != "," }) : city
         let places = try await CLGeocoder().geocodeAddressString(address)
-        guard let location = places.first(where: { $0.timeZone?.identifier == zone })?.location else {
+        // Match the saved zone, so Paris, Texas never stands in for Paris,
+        // France. Compare rules, not names: a clock saved as Europe/Kiev
+        // must still match Europe/Kyiv.
+        guard let expected = TimeZone(identifier: zone),
+              let location = places.first(where: { $0.timeZone?.hasSameRules(as: expected) == true })?.location else {
             throw URLError(.cannotFindHost)
         }
         return location.coordinate
@@ -158,7 +204,13 @@ final class WeatherStore: ObservableObject {
     @Published private(set) var loading = false
     @Published private var conditions: [WeatherCity: WeatherSummary] = [:]
     private var cities = Set<WeatherCity>()
-    private var locations: [WeatherCity: CLLocationCoordinate2D] = [:]
+    /// Cities a cancelled refresh didn't reach. The next refresh picks them up.
+    private var unfinished = Set<WeatherCity>()
+    /// Kept across launches: Apple throttles geocoding, and looking up every
+    /// city at each launch made weather fail for longer lists.
+    private var locations: [WeatherCity: CLLocationCoordinate2D] = WeatherStore.loadLocations() {
+        didSet { saveLocations() }
+    }
     private var refreshTask: Task<Void, Never>?
     private var timer: Timer?
     private let session = URLSession(configuration: .ephemeral)
@@ -186,6 +238,28 @@ final class WeatherStore: ObservableObject {
         refresh()
     }
 
+    private nonisolated static let locationsKey = "weatherLocations"
+
+    private nonisolated static func loadLocations() -> [WeatherCity: CLLocationCoordinate2D] {
+        let stored = UserDefaults.standard.dictionary(forKey: locationsKey) as? [String: [Double]] ?? [:]
+        var locations: [WeatherCity: CLLocationCoordinate2D] = [:]
+        for (key, value) in stored {
+            let parts = key.split(separator: "\n", maxSplits: 1).map(String.init)
+            guard parts.count == 2, value.count == 2 else { continue }
+            locations[WeatherCity(city: parts[0], zone: parts[1])] = CLLocationCoordinate2D(latitude: value[0], longitude: value[1])
+        }
+        return locations
+    }
+
+    private func saveLocations() {
+        guard !locations.isEmpty else {
+            UserDefaults.standard.removeObject(forKey: Self.locationsKey)
+            return
+        }
+        let stored = Dictionary(uniqueKeysWithValues: locations.map { ($0.key.storageKey, [$0.value.latitude, $0.value.longitude]) })
+        UserDefaults.standard.set(stored, forKey: Self.locationsKey)
+    }
+
     static func nextSync(after date: Date, calendar: Calendar = .current) -> Date? {
         calendar.nextDate(after: date, matching: DateComponents(hour: 8, minute: 0), matchingPolicy: .nextTime)
     }
@@ -206,21 +280,28 @@ final class WeatherStore: ObservableObject {
         schedule()
         loading = false
         status = ""
-        guard provider != .off else { return }
+        guard provider != .off else {
+            unfinished.removeAll()
+            return
+        }
         guard !cities.isEmpty else {
             status = "Add a city to see weather."
             return
         }
-        let pending = cities.filter { !onlyMissing || conditions[$0] == nil }
+        // A list change restarts the refresh. Carry over the cities a
+        // cancelled "Sync Weather Now" hadn't reached yet.
+        let requested = onlyMissing ? cities.filter { conditions[$0] == nil } : cities
+        let pending = requested.union(unfinished).intersection(cities)
+        unfinished = pending
         guard !pending.isEmpty else { return }
         loading = true
         refreshTask = Task { [provider] in
             defer { if !Task.isCancelled { loading = false } }
             guard let key = try? provider.apiKey() else {
                 status = "Enter an API key in Weather settings."
+                unfinished.removeAll()
                 return
             }
-            var failures = 0
             for city in pending {
                 guard !Task.isCancelled else { return }
                 do {
@@ -238,10 +319,12 @@ final class WeatherStore: ObservableObject {
                 } catch {
                     guard !Task.isCancelled else { return }
                     conditions[city] = nil
-                    failures += 1
                 }
+                unfinished.remove(city)
             }
-            status = failures == 0 ? "Updated at \(TimeFormatting.shortTime(Date()))." : "Weather unavailable for \(failures) of \(cities.count) locations."
+            // Count every city, including ones an earlier refresh couldn't update.
+            let missing = cities.filter { conditions[$0] == nil }.count
+            status = missing == 0 ? "Updated at \(TimeFormatting.shortTime(Date()))." : "Weather unavailable for \(missing) of \(cities.count) locations."
         }
     }
 }

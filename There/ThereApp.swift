@@ -90,6 +90,9 @@ struct ThereApp: App {
 }
 
 extension EnvironmentValues {
+    /// Set by DatabaseView. Outside it this is the in-memory preview database:
+    /// AppDatabase's writes assert in debug builds so a view that misses it
+    /// fails loudly instead of saving to a database that disappears.
     @Entry var database: AppDatabase = .preview
 }
 
@@ -115,6 +118,8 @@ private struct DatabaseView: View {
                 ProgressView()
             }
         }
+        .overlay { PromptOverlay() }
+        .animation(.easeOut(duration: 0.12), value: appState.prompt?.id)
     }
 }
 
@@ -133,7 +138,9 @@ final class AppState: ObservableObject {
         }
     }
     @Published private(set) var sharing = UserDefaults.standard.bool(forKey: "shareWithRaycast")
-    @Published var exportFailed = false
+    @Published var prompt: Prompt?
+    /// The clock just added or edited. The list scrolls to it and flashes it.
+    @Published var highlightedEntry: Int64?
     private var observation: AnyCancellable?
     @Published var menuBarViewIsPresented: Bool = false
 
@@ -170,7 +177,7 @@ final class AppState: ObservableObject {
             sharing = enabled
             UserDefaults.standard.set(enabled, forKey: "shareWithRaycast")
         } catch {
-            exportFailed = true
+            showExportFailure()
         }
     }
 
@@ -179,8 +186,13 @@ final class AppState: ObservableObject {
         do {
             try RaycastExport.write(entries ?? fetcher.entries, layout: layout)
         } catch {
-            exportFailed = true
+            showExportFailure()
         }
+    }
+
+    private func showExportFailure() {
+        prompt = Prompt(title: "Couldn’t update the Raycast file",
+                        message: "Check disk access and try again.")
     }
 
     func presentMenu() {

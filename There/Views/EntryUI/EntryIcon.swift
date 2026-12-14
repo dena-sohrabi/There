@@ -96,7 +96,9 @@ struct EntryIcon: View {
         Self.flagLookups[entryId] = entry.city
         let geocoder = CLGeocoder()
         geocoder.geocodeAddressString(entry.city) { placemarks, _ in
-            if let placemark = placemarks?.first, placemark.timeZone?.identifier == entry.timezoneIdentifier {
+            // Compare rules, not names, so Europe/Kiev still matches Europe/Kyiv.
+            if let expected = TimeZone(identifier: entry.timezoneIdentifier),
+               let placemark = placemarks?.first(where: { $0.timeZone?.hasSameRules(as: expected) == true }) {
                 let countryEmoji = Utils.shared.getCountryEmoji(for: placemark.isoCountryCode ?? "")
                 Task {
                     do {

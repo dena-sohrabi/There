@@ -6,6 +6,7 @@ struct ContentView: View {
         switch router.activeRoute {
         case .mainView:
             MainView()
+                .transition(.asymmetric(insertion: .push(from: .leading), removal: .push(from: .trailing)))
         case .addTimezone:
             AddTimezone()
                 .transition(.asymmetric(insertion: .push(from: .trailing), removal: .push(from: .leading)))

@@ -2,6 +2,17 @@
 
 Changes since [2.0.0](https://github.com/dena-sohrabi/There/releases/tag/v2.0.0) · December 13, 2026
 
+## Unreleased · Fixes
+
+- **Dialogs stay in the window.** New Group, Raycast sharing and error messages no longer close the menu bar window and open in a corner of the screen with buttons that ignored clicks.
+- **Grouped clocks keep time.** Clocks inside a group stopped updating, including when you moved the time slider.
+- **Weather is more reliable.** There remembers where each city is instead of looking up every city with Apple at each launch, which failed for longer lists. Clocks saved under an older zone name, such as Europe/Kiev, now get weather and flags too. A list change no longer cancels **Sync Weather Now** partway, and the status counts every city that's missing weather.
+- **Choose °C or °F.** In **Weather…**, set Temperature to Celsius, Fahrenheit, or Automatic, which follows your Mac’s region. With weather on, rows show the city without the country, so the conditions fit.
+- **The list animates.** Added, deleted, moved, regrouped and re-sorted clocks slide into place instead of jumping. A clock you just added or edited is scrolled into view and briefly highlighted. The time slider, dialogs and the empty state ease in and out, and going back from a form slides the list in from the left.
+- **Clearer menus and search.** Menu Bar Clock lists “Los Angeles” or “UTC+5:45” instead of raw zone names and marks your Mac’s zone. Search merges duplicate cities, shows a spinner while Apple’s results load, and says when nothing matches. Fixed-offset zones list as their real offset: Etc/GMT+5 shows as UTC-5.
+- **Smaller fixes.** The time slider no longer overlaps the last row. Clocks added while sorting manually appear in a stable order. **Share Anonymous Analytics** is now in the gear menu, so you can change it after setup. Names that are only spaces show the city.
+- **Raycast:** the extension drops its internal preview setting and explains how to allow access when macOS blocks it.
+
 ## [2.1.2](https://github.com/dena-sohrabi/There/releases/tag/v2.1.2) · Choose any menu bar clock
 
 Previously, UTC could be your only time zone in the menu until you saved another clock. You can now choose a zone independently of your list.

@@ -17,11 +17,12 @@ extension AddTimezone {
         Task {
             defer { isSaving = false }
             do {
-                try await database.saveEntry(draft, newPhoto: image)
+                let saved = try await database.saveEntry(draft, newPhoto: image)
                 Analytics.capture("timezone_added")
+                appState.highlightedEntry = saved.id
                 router.cleanActiveRoute()
             } catch {
-                saveError = error.localizedDescription
+                appState.prompt = Prompt(title: "Couldn’t save this clock", message: error.localizedDescription)
             }
         }
     }

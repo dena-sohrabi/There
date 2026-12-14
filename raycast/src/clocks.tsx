@@ -1,4 +1,4 @@
-import { Action, ActionPanel, Icon, List, getPreferenceValues } from "@raycast/api";
+import { Action, ActionPanel, Icon, List, open } from "@raycast/api";
 import { useEffect, useState } from "react";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -20,14 +20,19 @@ function localTime(zone: string, now: Date) {
   }
 }
 
+// There is sandboxed, so its snapshot lives in its container.
+const file = join(
+  homedir(),
+  "Library/Containers/pm.there.There/Data/Library/Application Support/Raycast/clocks.json",
+);
+
+type Failure = "missing" | "denied";
+
 export default function Command() {
-  const { preview } = getPreferenceValues<{ preview: boolean }>();
-  const bundle = preview ? "pm.there.There.GlassPreview" : "pm.there.There";
-  const file = join(homedir(), "Library/Containers", bundle, "Data/Library/Application Support/Raycast/clocks.json");
   const [clocks, setClocks] = useState<Clock[]>();
   const [attempt, setAttempt] = useState(0);
   const [now, setNow] = useState(() => new Date());
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<Failure>();
   useEffect(() => {
     let timer: NodeJS.Timeout;
     let active = true;
@@ -37,11 +42,14 @@ export default function Command() {
         if (!Array.isArray(data)) throw new Error();
         if (!active) return;
         setClocks(data);
-        setFailed(false);
-      } catch {
+        setFailed(undefined);
+      } catch (error) {
         if (!active) return;
         setClocks([]);
-        setFailed(true);
+        // macOS asks before one app reads another app's data. Until it's
+        // allowed, reads fail with a permission error.
+        const code = (error as NodeJS.ErrnoException).code;
+        setFailed(code === "EPERM" || code === "EACCES" ? "denied" : "missing");
       }
       setNow(new Date());
       timer = setTimeout(refresh, 60000 - (Date.now() % 60000));
@@ -51,15 +59,34 @@ export default function Command() {
       active = false;
       clearTimeout(timer);
     };
-  }, [attempt, file]);
+  }, [attempt]);
 
   return (
     <List isLoading={!clocks} searchBarPlaceholder="Search people, groups or cities…">
-      {failed && (
+      {failed === "missing" && (
         <List.EmptyView
           title="Enable Share Clocks with Raycast in There"
           description="Open There’s gear menu, enable sharing, then retry."
-          actions={<ActionPanel><Action title="Retry" onAction={() => setAttempt(attempt + 1)} /></ActionPanel>}
+          actions={
+            <ActionPanel>
+              <Action title="Retry" onAction={() => setAttempt(attempt + 1)} />
+            </ActionPanel>
+          }
+        />
+      )}
+      {failed === "denied" && (
+        <List.EmptyView
+          title="Allow Raycast to Read There’s Clocks"
+          description="macOS blocked access to There’s data. Allow Raycast in System Settings → Privacy & Security, then retry."
+          actions={
+            <ActionPanel>
+              <Action title="Retry" onAction={() => setAttempt(attempt + 1)} />
+              <Action
+                title="Open Privacy & Security"
+                onAction={() => open("x-apple.systempreferences:com.apple.preference.security?Privacy")}
+              />
+            </ActionPanel>
+          }
         />
       )}
       {clocks?.map((clock, index) => {

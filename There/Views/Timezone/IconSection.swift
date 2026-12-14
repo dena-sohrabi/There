@@ -28,15 +28,24 @@ struct SocialMediaInput: View {
             StyledLabel(title: platform == "X" ? "Enter an \(platform) username" : "Enter a \(platform) username")
                 .padding(.top, 8)
             Input(text: $username, placeholder: "eg. dena_sohrabi")
-                .onChange(of: username) { _ in request?.cancel() }
+                .onChange(of: username) { _ in
+                    request?.cancel()
+                    failed = false
+                }
                 .onSubmit(loadPhoto)
+            // Inline: an alert would close the popover and the menu bar window.
+            if failed {
+                Text("Couldn’t load a photo for that username.")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
         }
         .onDisappear { request?.cancel() }
-        .alert("Couldn’t load photo", isPresented: $failed) {}
     }
 
     private func loadPhoto() {
         request?.cancel()
+        failed = false
         let text = username.trimmingCharacters(in: .whitespacesAndNewlines)
         let handle = (text.hasPrefix("@") ? String(text.dropFirst()) : text).lowercased()
         guard !handle.isEmpty, handle.count <= (platform == "X" ? 15 : 32),

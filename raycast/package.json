@@ -8,17 +8,6 @@
   "license": "MIT",
   "platforms": ["macOS"],
   "categories": ["Productivity"],
-  "preferences": [
-    {
-      "name": "preview",
-      "title": "Clock Source",
-      "type": "checkbox",
-      "label": "Use There Preview",
-      "description": "Read the isolated preview clocks instead of the installed app.",
-      "required": false,
-      "default": false
-    }
-  ],
   "commands": [
     {
       "name": "clocks",

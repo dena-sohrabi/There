@@ -147,7 +147,16 @@ struct CitySearchResults: View {
                 )
                 .focused($isFocused)
                 .foregroundColor(AdaptiveColors.textColor)
-                .padding(.vertical)
+                .padding(.top)
+                .padding(.bottom, lookupFailed ? 4 : 16)
+
+            if lookupFailed {
+                Text("Couldn’t find the time zone for that place. Try another result.")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .frame(width: 280, alignment: .leading)
+                    .padding(.bottom, 8)
+            }
 
             ScrollViewReader { proxy in
                 List(Array(searchCompleter.results.enumerated()), id: \.element.id) { item in
@@ -164,9 +173,19 @@ struct CitySearchResults: View {
                     .id(index)
                 }
                 .listStyle(PlainListStyle())
+                .overlay {
+                    if searchCompleter.results.isEmpty {
+                        if searchCompleter.isSearching {
+                            ProgressView().controlSize(.small)
+                        } else if !searchCompleter.queryFragment.trimmingCharacters(in: .whitespaces).isEmpty {
+                            Text("No matches").foregroundStyle(.secondary)
+                        }
+                    }
+                }
                 .onChange(of: searchCompleter.queryFragment) { _ in
                     selectionTask?.cancel()
                     selectedIndex = -1
+                    lookupFailed = false
                 }
                 .onChange(of: selectedIndex) { newValue in
                     if newValue >= 0 {
@@ -185,7 +204,6 @@ struct CitySearchResults: View {
         }
         .frame(width: 300, height: 400)
         .onDisappear { selectionTask?.cancel() }
-        .alert("Please select a location and timezone", isPresented: $lookupFailed) {}
     }
 
     private func handleKeyEvent(_ direction: KeyboardNavigationDirection) -> Bool {
@@ -237,6 +255,7 @@ struct CitySearchResults: View {
 
     private func selectCity(_ result: TimeZoneSearchResult) {
         selectionTask?.cancel()
+        lookupFailed = false
         selectionTask = Task {
             var zone = await result.getTimeZone()
             if zone == nil, !Task.isCancelled, result.coordinate == nil {
@@ -269,7 +288,8 @@ struct CitySearchResults: View {
         geocoder.geocodeAddressString(address) { [self] placemarks, _ in
             if let placemark = placemarks?.first {
                 DispatchQueue.main.async {
-                    guard selectedCity == cityName, selectedTimezone == placemark.timeZone else { return }
+                    guard selectedCity == cityName, let selected = selectedTimezone,
+                          let found = placemark.timeZone, found.hasSameRules(as: selected) else { return }
                     countryEmoji = Utils.shared.getCountryEmoji(for: placemark.isoCountryCode ?? "")
                 }
             }

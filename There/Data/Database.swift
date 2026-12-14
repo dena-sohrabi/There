@@ -59,13 +59,26 @@ extension AppDatabase {
 // MARK: - Database Access: Writes
 
 extension AppDatabase {
+    /// The environment falls back to the in-memory preview database. In the
+    /// app, saving there would silently lose data, so stop in debug builds.
+    private func checkNotPreview() {
+        #if DEBUG
+        if dbWriter === AppDatabase.preview.dbWriter,
+           ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] != "1" {
+            assertionFailure("Saved to the preview database. Set \\.database from DatabaseView.")
+        }
+        #endif
+    }
+
     /// A newly staged photo belongs to the entry only once its write commits.
-    func saveEntry(_ draft: Entry, newPhoto: NSImage?) async throws {
+    @discardableResult
+    func saveEntry(_ draft: Entry, newPhoto: NSImage?) async throws -> Entry {
+        checkNotPreview()
         var entry = draft
         let staged = try newPhoto.map(imageStore.save)
         if let staged { entry.photoData = staged }
         do {
-            try await saveEntry(entry)
+            return try await saveEntry(entry)
         } catch {
             if let staged { imageStore.delete(staged) }
             throw error
@@ -78,6 +91,7 @@ extension AppDatabase {
     /// file is deleted.
     @discardableResult
     func saveEntry(_ entry: Entry) async throws -> Entry {
+        checkNotPreview()
         let (saved, replacedPhoto) = try await dbWriter.write { db -> (Entry, String?) in
             let previousPhoto = try entry.id.flatMap { try Entry.fetchOne(db, id: $0) }?.photoData
             let saved = try entry.saveAndFetch(db)
@@ -92,6 +106,7 @@ extension AppDatabase {
 
     /// Deletes the entry and its photo file.
     func deleteEntry(id: Int64) async throws {
+        checkNotPreview()
         let photo = try await dbWriter.write { db -> String? in
             let entry = try Entry.fetchOne(db, id: id)
             try entry?.delete(db)
@@ -105,6 +120,7 @@ extension AppDatabase {
 
     /// Deletes all entries and their photo files.
     func deleteAllEntries() async throws {
+        checkNotPreview()
         let photos = try await dbWriter.write { db -> [String] in
             let photos = try Entry.fetchAll(db).compactMap(\.photoData)
             try Entry.deleteAll(db)
@@ -116,6 +132,7 @@ extension AppDatabase {
 
     /// Sets the flag of an existing entry.
     func setFlag(_ flag: String, forEntryId id: Int64, matchingCity city: String) async throws {
+        checkNotPreview()
         try await dbWriter.write { db in
             guard var entry = try Entry.fetchOne(db, id: id), entry.city == city,
                   entry.flag?.isEmpty != false else { return }

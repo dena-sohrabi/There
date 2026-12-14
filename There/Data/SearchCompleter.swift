@@ -43,12 +43,17 @@ enum TimeZoneSearchIndex {
         let minutes = (-12...14).map { $0 * 60 } + fractions
         return minutes.sorted().compactMap { value in
             guard let zone = TimeZone(secondsFromGMT: value * 60) else { return nil }
-            let sign = value < 0 ? "-" : "+"
-            let remainder = abs(value) % 60
-            let suffix = remainder == 0 ? "" : String(format: ":%02d", remainder)
-            return ("UTC\(sign)\(abs(value) / 60)\(suffix)", zone.identifier)
+            return (offsetTitle(minutes: value), zone.identifier)
         }
     }()
+
+    /// "UTC+5:45" for 345 minutes, "UTC-3:30" for -210 and "UTC+0" for 0.
+    static func offsetTitle(minutes value: Int) -> String {
+        let sign = value < 0 ? "-" : "+"
+        let remainder = abs(value) % 60
+        let suffix = remainder == 0 ? "" : String(format: ":%02d", remainder)
+        return "UTC\(sign)\(abs(value) / 60)\(suffix)"
+    }
 
     private static let identifierResultLimit = 15
 
@@ -182,6 +187,14 @@ struct TimeZoneSearchResult: Identifiable, Equatable {
         guard components.count >= 2, let location = components.last, let region = components.first else {
             return nil
         }
+        // POSIX names are inverted: Etc/GMT+5 is UTC-5.
+        if region == "Etc", let zone = TimeZone(identifier: identifier) {
+            let minutes = zone.secondsFromGMT() / 60
+            self.init(title: minutes == 0 ? "UTC" : TimeZoneSearchIndex.offsetTitle(minutes: minutes),
+                      subtitle: "Coordinated Universal Time", identifier: identifier,
+                      type: minutes == 0 ? .abbreviation : .utcOffset)
+            return
+        }
         self.init(title: location.replacingOccurrences(of: "_", with: " "), subtitle: String(region), identifier: identifier, type: .city)
     }
 
@@ -235,6 +248,16 @@ enum TimeZoneSearchResultType {
 }
 
 extension TimeZone {
+    /// Whether two zones keep the same time, even under different names such
+    /// as Asia/Calcutta and Asia/Kolkata. Still tells Paris, France from
+    /// Paris, Texas.
+    func hasSameRules(as other: TimeZone, around date: Date = Date()) -> Bool {
+        if identifier == other.identifier { return true }
+        return [date, date.addingTimeInterval(182 * 86400)].allSatisfy {
+            secondsFromGMT(for: $0) == other.secondsFromGMT(for: $0)
+        }
+    }
+
     static func timeZone(for location: CLLocation) async -> TimeZone? {
         let matches = try? await CLGeocoder().reverseGeocodeLocation(location)
         return matches?.first?.timeZone
@@ -301,12 +324,30 @@ final class SearchCompleter: ObservableObject {
             guard !Task.isCancelled, let self else { return }
             let mapResults = await self.timeZoneSearchCompiler.mapResults(for: trimmedQuery)
             guard !Task.isCancelled else { return }
-            self.results = Self.uniqued(localResults + mapResults.filter { !$0.title.isEmpty })
+            self.results = Self.merged(localResults, mapResults.filter { !$0.title.isEmpty })
             self.isSearching = false
         }
     }
 
-    private static func uniqued(_ results: [TimeZoneSearchResult]) -> [TimeZoneSearchResult] {
+    /// "Tokyo, Asia" from the time zone list and "Tokyo, Japan" from Apple
+    /// are the same place. Keep Apple's result, which knows the country, in
+    /// the time zone result's position.
+    nonisolated static func merged(_ local: [TimeZoneSearchResult], _ places: [TimeZoneSearchResult]) -> [TimeZoneSearchResult] {
+        var places = places
+        let combined = local.map { result -> TimeZoneSearchResult in
+            guard result.type == .city,
+                  let zone = result.identifier.flatMap(TimeZone.init(identifier:)),
+                  let index = places.firstIndex(where: { place in
+                      place.title.localizedCaseInsensitiveCompare(result.title) == .orderedSame
+                          && place.identifier.flatMap(TimeZone.init(identifier:))?.hasSameRules(as: zone) == true
+                  })
+            else { return result }
+            return places.remove(at: index)
+        }
+        return uniqued(combined + places)
+    }
+
+    private nonisolated static func uniqued(_ results: [TimeZoneSearchResult]) -> [TimeZoneSearchResult] {
         var seen = Set<String>()
         return results.filter { seen.insert($0.id).inserted }
     }

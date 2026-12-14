@@ -9,11 +9,10 @@ struct SettingsButton: View {
     @EnvironmentObject private var weather: WeatherStore
     @Environment(\.database) var database: AppDatabase
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
-    @State private var loginFailed = false
     @State private var showWeather = false
     @State private var showClockPicker = false
-    @State private var confirmSharing = false
     @AppStorage("menuClockZone") private var menuClockZone = ""
+    @AppStorage("analyticsEnabled") private var analyticsEnabled = false
     @Binding var sortOrder: SortOrder
 
     var body: some View {
@@ -22,7 +21,10 @@ struct SettingsButton: View {
                 get: { launchAtLogin },
                 set: { enabled in
                     do { try setLaunchAtLogin(enabled) }
-                    catch { loginFailed = true }
+                    catch {
+                        appState.prompt = Prompt(title: "Couldn’t update Launch at Login",
+                                                 message: error.localizedDescription)
+                    }
                     launchAtLogin = SMAppService.mainApp.status == .enabled
                     if SMAppService.mainApp.status == .requiresApproval {
                         SMAppService.openSystemSettingsLoginItems()
@@ -41,7 +43,7 @@ struct SettingsButton: View {
                     Text("Icon Only").tag("")
                     Text("UTC").tag("Etc/UTC")
                     ForEach(MenuClockZones.shortcuts(entries: fetcher.entries, selected: menuClockZone), id: \.self) { identifier in
-                        Text(identifier.replacingOccurrences(of: "_", with: " ")).tag(identifier)
+                        Text(MenuClockZones.label(for: identifier)).tag(identifier)
                     }
                 }
                 .pickerStyle(.inline)
@@ -57,7 +59,14 @@ struct SettingsButton: View {
             Toggle("Share Clocks with Raycast", isOn: Binding(
                 get: { appState.sharing },
                 set: { enabled in
-                    if enabled { confirmSharing = true } else { appState.setSharing(false) }
+                    if enabled { confirmSharing() } else { appState.setSharing(false) }
+                }
+            ))
+            Toggle("Share Anonymous Analytics", isOn: Binding(
+                get: { analyticsEnabled },
+                set: { enabled in
+                    analyticsEnabled = enabled
+                    Analytics.setEnabled(enabled)
                 }
             ))
 
@@ -113,20 +122,20 @@ struct SettingsButton: View {
         .onReceive(appState.$menuBarViewIsPresented) { visible in
             if visible { launchAtLogin = SMAppService.mainApp.status == .enabled }
         }
-        .alert("Failed to update login item registration", isPresented: $loginFailed) {}
         .popover(isPresented: $showClockPicker, arrowEdge: .top) {
             MenuClockZoneSearch(isPresented: $showClockPicker, selection: $menuClockZone)
         }
         .popover(isPresented: $showWeather, arrowEdge: .top) {
             WeatherSettings(store: weather)
         }
-        .alert("Share clocks with Raycast?", isPresented: $confirmSharing) {
-            Button("Cancel", role: .cancel) {}
-            Button("Share") { appState.setSharing(true) }
-        } message: {
-            Text("There will keep a local file of names, cities, groups and time zones for the Raycast extension. Turning sharing off removes the file.")
-        }
-        .alert("Couldn’t update the Raycast file. Check disk access and try again.", isPresented: $appState.exportFailed) {}
+    }
+
+    private func confirmSharing() {
+        appState.prompt = Prompt(
+            title: "Share clocks with Raycast?",
+            message: "There will keep a local file of names, cities, groups and time zones for the Raycast extension. Turning sharing off removes the file.",
+            confirmTitle: "Share"
+        ) { _ in appState.setSharing(true) }
     }
 
     func openMailComposer(to recipient: String, subject: String? = nil, body: String? = nil) {

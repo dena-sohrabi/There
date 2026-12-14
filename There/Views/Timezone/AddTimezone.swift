@@ -7,7 +7,7 @@ struct AddTimezone: View {
     @EnvironmentObject var router: Router
 
     @State var isSaving = false
-    @State var saveError: String?
+    @EnvironmentObject var appState: AppState
     @State var image: NSImage?
     @State var name = ""
     @State var city = ""
@@ -40,13 +40,13 @@ struct AddTimezone: View {
                 .padding(6)
         }
         .disabled(isSaving)
-        .alert("Failed to save entry", isPresented: Binding(
-            get: { saveError != nil }, set: { if !$0 { saveError = nil } }
-        )) {} message: { Text(saveError ?? "") }
     }
 }
 
 #Preview {
     AddTimezone()
         .frame(width: 300, height: 400)
+        .environment(\.database, .preview)
+        .environmentObject(Router())
+        .environmentObject(AppState())
 }

@@ -20,11 +20,12 @@ extension EditTimeZoneView {
         Task {
             defer { isSaving = false }
             do {
-                try await database.saveEntry(draft, newPhoto: photoChanged ? image : nil)
+                let saved = try await database.saveEntry(draft, newPhoto: photoChanged ? image : nil)
                 Analytics.capture("timezone_edited")
+                appState.highlightedEntry = saved.id
                 router.cleanActiveRoute()
             } catch {
-                saveError = error.localizedDescription
+                appState.prompt = Prompt(title: "Couldn’t save this clock", message: error.localizedDescription)
             }
         }
     }
