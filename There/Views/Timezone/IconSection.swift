@@ -3,12 +3,14 @@ import SwiftUI
 struct IconSection: View {
     @Binding var image: NSImage?
     @Binding var countryEmoji: String
+    @Binding var pickedFlag: Bool
 
     var body: some View {
         VStack {
             IconView(
                 image: $image,
-                countryEmoji: $countryEmoji
+                countryEmoji: $countryEmoji,
+                pickedFlag: $pickedFlag
             )
             .padding(.bottom, 6)
         }

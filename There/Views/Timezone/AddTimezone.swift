@@ -14,12 +14,14 @@ struct AddTimezone: View {
     @State var selectedTimeZone: TimeZone? = nil
     @State var isShowingPopover = false
     @State var countryEmoji = ""
+    @State var pickedFlag = false
 
     var body: some View {
         VStack(alignment: .center, spacing: 0) {
             IconSection(
                 image: $image,
-                countryEmoji: $countryEmoji
+                countryEmoji: $countryEmoji,
+                pickedFlag: $pickedFlag
             )
 
             FormSection(
@@ -30,6 +32,7 @@ struct AddTimezone: View {
                 searchCompleter: searchCompleter,
                 countryEmoji: $countryEmoji,
                 image: $image,
+                pickedFlag: pickedFlag,
                 saveEntry: saveEntry
             )
         }

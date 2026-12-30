@@ -15,6 +15,7 @@ struct EditTimeZoneView: View {
     @State var selectedTimeZone: TimeZone?
     @State var isShowingPopover = false
     @State var countryEmoji = ""
+    @State var pickedFlag = false
 
     @State var isLoading = true
     @State var errorMessage: String?
@@ -28,7 +29,8 @@ struct EditTimeZoneView: View {
             } else if entry != nil {
                 IconSection(
                     image: $image,
-                    countryEmoji: $countryEmoji
+                    countryEmoji: $countryEmoji,
+                    pickedFlag: $pickedFlag
                 )
 
                 FormSection(
@@ -39,6 +41,7 @@ struct EditTimeZoneView: View {
                     searchCompleter: searchCompleter,
                     countryEmoji: $countryEmoji,
                     image: $image,
+                    pickedFlag: pickedFlag,
                     isEditing: true,
                     saveEntry: saveEntry
                 )

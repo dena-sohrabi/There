@@ -41,6 +41,28 @@ struct AppDatabaseTests {
         #expect(try await database.reader.read { try Entry.fetchCount($0) } == 1)
     }
 
+    @Test func migrationClearsOnlyGuessedFlags() async throws {
+        let queue = try DatabaseQueue()
+        let before = try AppDatabase(queue, imageStore: imageStore)
+        for (city, zone, flag) in [("EST", "America/New_York", "🇦🇺"), ("UTC+5:30", "Asia/Kolkata", "🇺🇸"),
+                                   ("London, United Kingdom", "Europe/London", "🇬🇧")] {
+            try await before.saveEntry(Entry(type: .place, name: "", city: city, timezoneIdentifier: zone, flag: flag))
+        }
+        // Put the database back to how version 2.1 left it
+        try await queue.write { try $0.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = 'clear guessed flags'") }
+
+        _ = try AppDatabase(queue, imageStore: imageStore)
+        let flags = try await queue.read { try Entry.order(Entry.Columns.id).fetchAll($0).map(\.flag) }
+        #expect(flags == [nil, nil, "🇬🇧"])
+
+        // It runs once, so a flag picked afterwards stays
+        var entry = try #require(try await before.entry(id: 1))
+        entry.flag = "🇺🇸"
+        try await before.saveEntry(entry)
+        _ = try AppDatabase(queue, imageStore: imageStore)
+        #expect(try await before.entry(id: 1)?.flag == "🇺🇸")
+    }
+
     @Test func imageStoreDownscalesAndStoresFileName() throws {
         let reference = try imageStore.save(makeImage(width: 1024, height: 512))
 

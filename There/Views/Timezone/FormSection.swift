@@ -9,6 +9,7 @@ struct FormSection: View {
     @Binding var countryEmoji: String
     @Binding var image: NSImage?
     @State var showError: Bool = false
+    var pickedFlag: Bool = false
     var isEditing: Bool = false
     let saveEntry: () -> Void
     private var isValid: Bool {
@@ -41,7 +42,8 @@ struct FormSection: View {
                     isShowingPopover: $isShowingPopover,
                     selectedCity: $city,
                     selectedTimezone: $selectedTimeZone,
-                    countryEmoji: $countryEmoji
+                    countryEmoji: $countryEmoji,
+                    pickedFlag: pickedFlag
                 )
             }
 

@@ -52,6 +52,19 @@ extension AppDatabase {
             }
         }
 
+        // Until 2.1, the text of an abbreviation or UTC offset was looked up as
+        // if it were a place, so "EST" could be saved with Australia's flag.
+        // Flags couldn't be picked by hand yet, so all of these are guesses.
+        migrator.registerMigration("clear guessed flags") { db in
+            try db.execute(sql: """
+                UPDATE entry SET flag = NULL
+                WHERE city GLOB 'UTC[+-][0-9]*' OR city IN (
+                    'EST', 'EDT', 'CST', 'CDT', 'MST', 'MDT', 'PST', 'PDT', 'AKST', 'AKDT', 'HST',
+                    'GMT', 'BST', 'CET', 'CEST', 'IST', 'JST', 'AEST', 'AEDT', 'UTC'
+                )
+                """)
+        }
+
         return migrator
     }
 }

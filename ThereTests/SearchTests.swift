@@ -59,6 +59,16 @@ struct SearchTests {
         #expect(Utils.shared.getCountryEmoji(for: "日本") == "")
     }
 
+    @Test func flagsMatchByNameOrCode() throws {
+        #expect(CountryFlag.all.count > 240)
+        #expect(Set(CountryFlag.all.map(\.id)).count == CountryFlag.all.count)
+        #expect(CountryFlag.matching("us").first?.emoji == "🇺🇸")
+        #expect(CountryFlag.matching(" ").count == CountryFlag.all.count)
+        #expect(CountryFlag.matching("zzzz").isEmpty)
+        let japan = try #require(Locale.current.localizedString(forRegionCode: "JP"))
+        #expect(CountryFlag.matching(japan.lowercased()).first?.emoji == "🇯🇵")
+    }
+
     @Test func timeDifferenceText() {
         #expect(ClockReading.offsetText(minutes: 0) == "same time")
         #expect(ClockReading.offsetText(minutes: 330) == "+5.5 hrs")
