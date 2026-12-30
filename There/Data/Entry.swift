@@ -14,7 +14,7 @@ enum DayPeriod: String, CaseIterable {
     case lateAfternoon = "late-afternoon"
     case earlyEvening = "early-evening"
     case evening
-    case night
+    case night = "Night"
 }
 
 struct Entry: Codable, Equatable, Identifiable, FetchableRecord, PersistableRecord {
