@@ -48,7 +48,21 @@ struct Entry: Codable, Equatable, Identifiable, FetchableRecord, PersistableReco
 
     var displayName: String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? city : trimmed
+        return trimmed.isEmpty ? location : trimmed
+    }
+
+    private var zoneAbbreviation: ZoneAbbreviation? {
+        TimeZoneSearchIndex.abbreviation(savedAs: city, identifier: timezoneIdentifier)
+    }
+
+    /// The saved place, or both abbreviations of a zone, such as "EST/EDT".
+    var location: String {
+        zoneAbbreviation?.title ?? city
+    }
+
+    /// The saved place, or the zone abbreviation in effect at the date.
+    func location(at date: Date) -> String {
+        zoneAbbreviation?.label(at: date) ?? city
     }
 
     func timeDifference(at date: Date, localTimeZone: TimeZone = .current) -> (hours: Int, minutes: Int, dayPeriod: DayPeriod) {

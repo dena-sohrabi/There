@@ -12,13 +12,13 @@ struct EntryRow: View {
         HStack {
             EntryIcon(entry: entry, period: reading.period)
             VStack(alignment: .leading) {
-                Text(entry.name.isEmpty ? entry.city : entry.name)
+                Text(entry.name.isEmpty ? entry.location(at: reading.date) : entry.name)
                     .font(.title3)
                     .fontWeight(.medium)
                     .lineLimit(1)
 
                 HStack(spacing: 4) {
-                    Text(entry.city)
+                    Text(entry.location(at: reading.date))
                     if let weather {
                         Text(weather.label).font(.caption)
                             .layoutPriority(1)
