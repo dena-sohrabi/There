@@ -7,8 +7,10 @@ import SwiftUI
 struct IconView: View {
     @Binding var image: NSImage?
     @Binding var countryEmoji: String
+    @Binding var pickedFlag: Bool
 
     @State private var showPopover = false
+    @State private var showingFlags = false
     @State private var showingXAccountInput = false
     @State private var showingTGAccountInput = false
     @State private var username = ""
@@ -55,7 +57,15 @@ struct IconView: View {
         VStack {
             importButtons
 
-            if showingXAccountInput {
+            if showingFlags {
+                FlagPicker { flag in
+                    countryEmoji = flag
+                    pickedFlag = true
+                    // A photo would hide the flag
+                    image = nil
+                    showPopover = false
+                }
+            } else if showingXAccountInput {
                 SocialMediaInput(platform: "X", username: $username, image: $image, isPresented: $showPopover)
             } else if showingTGAccountInput {
                 SocialMediaInput(platform: "Telegram", username: $username, image: $image, isPresented: $showPopover)
@@ -69,6 +79,7 @@ struct IconView: View {
             Text("Set from").foregroundColor(.secondary)
             Button("Telegram") {
                 username = ""
+                showingFlags = false
                 showingXAccountInput = false
                 showingTGAccountInput = true
             }
@@ -77,6 +88,7 @@ struct IconView: View {
             Text("/").foregroundColor(.secondary).padding(.horizontal, 2)
             Button("X") {
                 username = ""
+                showingFlags = false
                 showingTGAccountInput = false
                 showingXAccountInput = true
             }
@@ -84,6 +96,7 @@ struct IconView: View {
             .padding(.horizontal, 2)
             Text("/").foregroundColor(.secondary).padding(.horizontal, 2)
             Button("Finder") {
+                showingFlags = false
                 showingXAccountInput = false
                 showingTGAccountInput = false
                 if let selectedImage = Utils.shared.selectPhoto() {
@@ -92,7 +105,44 @@ struct IconView: View {
                 }
 
             }.buttonStyle(.link).padding(.horizontal, 2)
+            Text("/").foregroundColor(.secondary).padding(.horizontal, 2)
+            Button("Flag") {
+                showingXAccountInput = false
+                showingTGAccountInput = false
+                showingFlags = true
+            }
+            .buttonStyle(.link)
+            .padding(.horizontal, 2)
         }
+    }
+}
+
+struct FlagPicker: View {
+    let onPick: (String) -> Void
+    @State private var query = ""
+
+    var body: some View {
+        let flags = CountryFlag.matching(query)
+        VStack(spacing: 8) {
+            Input(text: $query, placeholder: "Search for a country")
+                .onSubmit {
+                    if !query.isEmpty, let first = flags.first { onPick(first.emoji) }
+                }
+            ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(36), spacing: 4), count: 6), spacing: 4) {
+                    ForEach(flags) { flag in
+                        Button { onPick(flag.emoji) } label: {
+                            Text(flag.emoji).font(.title).frame(width: 36, height: 32)
+                        }
+                        .buttonStyle(.plain)
+                        .help(flag.name)
+                        .accessibilityLabel(flag.name)
+                    }
+                }
+            }
+            .frame(width: 250, height: 200)
+        }
+        .padding(.top, 8)
     }
 }
 
@@ -127,6 +177,8 @@ struct CitySearchResults: View {
     @Binding var selectedCity: String
     @Binding var selectedTimezone: TimeZone?
     @Binding var countryEmoji: String
+    /// Whether the user picked the flag, so choosing a location must keep it
+    var pickedFlag = false
     var onZoneSelected: ((TimeZone) -> Void)? = nil
     @FocusState private var isFocused: Bool
     @State private var selectedIndex: Int = -1
@@ -256,6 +308,10 @@ struct CitySearchResults: View {
             }
             selectedCity = result.locationName
             selectedTimezone = zone
+            if pickedFlag {
+                isShowingPopover = false
+                return
+            }
             countryEmoji = Utils.shared.getCountryEmoji(for: result.countryCode ?? "")
             if result.type == .city, countryEmoji.isEmpty, !zone.identifier.hasPrefix("Etc/") {
                 lookUpFlag(for: result.title, cityName: result.locationName)
@@ -269,7 +325,8 @@ struct CitySearchResults: View {
         geocoder.geocodeAddressString(address) { [self] placemarks, _ in
             if let placemark = placemarks?.first {
                 DispatchQueue.main.async {
-                    guard selectedCity == cityName, selectedTimezone == placemark.timeZone else { return }
+                    guard selectedCity == cityName, selectedTimezone == placemark.timeZone,
+                          countryEmoji.isEmpty else { return }
                     countryEmoji = Utils.shared.getCountryEmoji(for: placemark.isoCountryCode ?? "")
                 }
             }
