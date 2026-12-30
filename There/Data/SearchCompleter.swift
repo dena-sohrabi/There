@@ -3,38 +3,65 @@ import MapKit
 
 // MARK: - Local search index
 
+/// A zone known by its abbreviation, such as EST/EDT.
+struct ZoneAbbreviation {
+    let standard: String
+    /// Nil when the zone doesn't observe daylight saving time
+    let daylight: String?
+    let fullName: String
+    let identifier: String
+
+    init(_ standard: String, _ daylight: String?, _ fullName: String, _ identifier: String) {
+        self.standard = standard
+        self.daylight = daylight
+        self.fullName = fullName
+        self.identifier = identifier
+    }
+
+    /// The label for the whole year, such as "EST/EDT".
+    var title: String {
+        [standard, daylight].compactMap { $0 }.joined(separator: "/")
+    }
+
+    /// The abbreviation in effect at the date, such as "EDT" in July.
+    func label(at date: Date) -> String {
+        guard let daylight, TimeZone(identifier: identifier)?.isDaylightSavingTime(for: date) == true else {
+            return standard
+        }
+        return daylight
+    }
+
+    /// Clocks saved by earlier versions hold one half of the pair.
+    func matches(_ text: String) -> Bool {
+        text == title || text == standard || text == daylight
+    }
+}
+
 /// Time zones that can be found without a network request.
 enum TimeZoneSearchIndex {
-    static let abbreviations: [(abbreviation: String, fullName: String, identifier: String)] = [
+    static let abbreviations = [
         // North America
-        ("EST", "Eastern Standard Time", "America/New_York"),
-        ("EDT", "Eastern Daylight Time", "America/New_York"),
-        ("CST", "Central Standard Time", "America/Chicago"),
-        ("CDT", "Central Daylight Time", "America/Chicago"),
-        ("MST", "Mountain Standard Time", "America/Denver"),
-        ("MDT", "Mountain Daylight Time", "America/Denver"),
-        ("PST", "Pacific Standard Time", "America/Los_Angeles"),
-        ("PDT", "Pacific Daylight Time", "America/Los_Angeles"),
-        ("AKST", "Alaska Standard Time", "America/Anchorage"),
-        ("AKDT", "Alaska Daylight Time", "America/Anchorage"),
-        ("HST", "Hawaii Standard Time", "Pacific/Honolulu"),
+        ZoneAbbreviation("EST", "EDT", "Eastern Time", "America/New_York"),
+        ZoneAbbreviation("CST", "CDT", "Central Time", "America/Chicago"),
+        ZoneAbbreviation("MST", "MDT", "Mountain Time", "America/Denver"),
+        ZoneAbbreviation("PST", "PDT", "Pacific Time", "America/Los_Angeles"),
+        ZoneAbbreviation("AKST", "AKDT", "Alaska Time", "America/Anchorage"),
+        ZoneAbbreviation("HST", nil, "Hawaii Standard Time", "Pacific/Honolulu"),
 
         // Europe
-        ("GMT", "Greenwich Mean Time", "Etc/GMT"),
-        ("BST", "British Summer Time", "Europe/London"),
-        ("CET", "Central European Time", "Europe/Paris"),
-        ("CEST", "Central European Summer Time", "Europe/Paris"),
+        ZoneAbbreviation("GMT", nil, "Greenwich Mean Time", "Etc/GMT"),
+        ZoneAbbreviation("GMT", "BST", "UK Time", "Europe/London"),
+        ZoneAbbreviation("CET", "CEST", "Central European Time", "Europe/Paris"),
 
         // Asia
-        ("IST", "India Standard Time", "Asia/Kolkata"),
-        ("JST", "Japan Standard Time", "Asia/Tokyo"),
+        ZoneAbbreviation("IST", nil, "India Standard Time", "Asia/Kolkata"),
+        ZoneAbbreviation("JST", nil, "Japan Standard Time", "Asia/Tokyo"),
 
         // Australia
-        ("AEST", "Australian Eastern Standard Time", "Australia/Sydney"),
-        ("AEDT", "Australian Eastern Daylight Time", "Australia/Sydney"),
+        ZoneAbbreviation("AEST", "AEDT", "Australian Eastern Time", "Australia/Sydney"),
 
         // Coordinated Universal Time
-        ("UTC", "Coordinated Universal Time", "Etc/UTC"),
+        ZoneAbbreviation("UTC", nil, "Coordinated Universal Time", "Etc/UTC"),
     ]
 
     // Fixed offsets must stay fixed even if a country changes its DST rules.
@@ -66,7 +93,12 @@ enum TimeZoneSearchIndex {
     /// Whether the text is one of the abbreviations or UTC offsets, which
     /// have no place (and so no country) behind them.
     static func isAbbreviationOrOffset(_ text: String) -> Bool {
-        abbreviations.contains { $0.abbreviation == text } || utcOffsets.contains { $0.offset == text }
+        abbreviations.contains { $0.matches(text) } || utcOffsets.contains { $0.offset == text }
+    }
+
+    /// The abbreviation a clock was saved with, or nil for places and offsets.
+    static func abbreviation(savedAs text: String, identifier: String) -> ZoneAbbreviation? {
+        abbreviations.first { $0.identifier == identifier && $0.matches(text) }
     }
 
     /// Abbreviation, UTC offset and identifier matches for the query.
@@ -89,8 +121,8 @@ enum TimeZoneSearchIndex {
         }
 
         var results = abbreviations
-            .filter { $0.abbreviation.lowercased().contains(loweredQuery) }
-            .map { TimeZoneSearchResult(title: $0.abbreviation, subtitle: $0.fullName, identifier: $0.identifier, type: .abbreviation) }
+            .filter { $0.title.lowercased().contains(loweredQuery) }
+            .map { TimeZoneSearchResult(title: $0.title, subtitle: $0.fullName, identifier: $0.identifier, type: .abbreviation) }
 
         results += utcOffsets
             .filter { $0.offset.lowercased().contains(loweredQuery) }
@@ -106,7 +138,13 @@ enum TimeZoneSearchIndex {
         }
 
         // Pressing Return accepts the first item. UTC-1 must precede UTC-12.
-        if let index = results.firstIndex(where: { $0.title.lowercased() == loweredQuery }), index > 0 {
+        // Either half of a pair counts, so "est" finds EST/EDT before AEST/AEDT.
+        let exactIndex = results.firstIndex { $0.title.lowercased() == loweredQuery }
+            ?? results.firstIndex { result in
+                result.type == .abbreviation
+                    && result.title.lowercased().split(separator: "/").contains { $0 == loweredQuery }
+            }
+        if let index = exactIndex, index > 0 {
             let exact = results.remove(at: index)
             results.insert(exact, at: 0)
         }

@@ -85,7 +85,7 @@ struct EditTimeZoneView: View {
 
                 if let entry = fetchedEntry {
                     name = entry.name
-                    city = entry.city
+                    city = entry.location
                     selectedTimeZone = TimeZone(identifier: entry.timezoneIdentifier)
                     countryEmoji = entry.flag ?? ""
                 }

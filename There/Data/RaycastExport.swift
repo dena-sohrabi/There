@@ -15,7 +15,7 @@ enum RaycastExport {
     static func write(_ entries: [Entry], layout: ClockLayout, to url: URL = file) throws {
         let clocks = entries.compactMap { entry -> Clock? in
             guard TimeZone(identifier: entry.timezoneIdentifier) != nil else { return nil }
-            return Clock(name: entry.displayName, city: entry.city, zone: entry.timezoneIdentifier,
+            return Clock(name: entry.displayName, city: entry.location, zone: entry.timezoneIdentifier,
                          group: entry.id.flatMap { layout.groups[$0] })
         }
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)

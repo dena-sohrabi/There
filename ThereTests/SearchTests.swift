@@ -20,7 +20,7 @@ struct SearchTests {
 
     @Test func abbreviationsAndOffsetsMatch() async throws {
         let pst = try #require(TimeZoneSearchIndex.results(for: "pst").first)
-        #expect(pst.title == "PST")
+        #expect(pst.title == "PST/PDT")
         #expect(pst.type == .abbreviation)
         #expect(await pst.getTimeZone()?.identifier == "America/Los_Angeles")
 
@@ -47,6 +47,7 @@ struct SearchTests {
 
     @Test func abbreviationsAndOffsetsAreNotPlaces() {
         #expect(TimeZoneSearchIndex.isAbbreviationOrOffset("EST"))
+        #expect(TimeZoneSearchIndex.isAbbreviationOrOffset("EST/EDT"))
         #expect(TimeZoneSearchIndex.isAbbreviationOrOffset("UTC+3"))
         #expect(!TimeZoneSearchIndex.isAbbreviationOrOffset("Paris, France"))
     }
@@ -106,5 +107,62 @@ extension SearchTests {
         #expect(!search.isSearching)
         search.queryFragment = ""
         #expect(search.results == defaults)
+    }
+}
+
+struct ZoneAbbreviationTests {
+    private let winter = Date(timeIntervalSince1970: 1_704_110_400) // 2024-01-01
+    private let summer = Date(timeIntervalSince1970: 1_719_835_200) // 2024-07-01
+
+    private func clock(_ city: String, _ zone: String) -> Entry {
+        Entry(type: .place, name: "", city: city, timezoneIdentifier: zone)
+    }
+
+    @Test(arguments: [
+        ("EST", "EDT", "America/New_York"),
+        ("CST", "CDT", "America/Chicago"),
+        ("MST", "MDT", "America/Denver"),
+        ("PST", "PDT", "America/Los_Angeles"),
+        ("AKST", "AKDT", "America/Anchorage"),
+        ("GMT", "BST", "Europe/London"),
+        ("CET", "CEST", "Europe/Paris"),
+    ])
+    func labelFollowsDaylightSavingTime(standard: String, daylight: String, zone: String) {
+        // Clocks saved by earlier versions hold only one half of the pair.
+        for saved in [standard, daylight, "\(standard)/\(daylight)"] {
+            let entry = clock(saved, zone)
+            #expect(entry.location(at: winter) == standard)
+            #expect(entry.location(at: summer) == daylight)
+            #expect(entry.location == "\(standard)/\(daylight)")
+        }
+    }
+
+    @Test func southernHemisphereIsReversed() {
+        let sydney = clock("AEST/AEDT", "Australia/Sydney")
+        #expect(sydney.location(at: winter) == "AEDT")
+        #expect(sydney.location(at: summer) == "AEST")
+    }
+
+    @Test func labelChangesAtTheTransition() throws {
+        let spring = try #require(ISO8601DateFormatter().date(from: "2024-03-10T07:00:00Z"))
+        let eastern = clock("EST/EDT", "America/New_York")
+        #expect(eastern.location(at: spring.addingTimeInterval(-1)) == "EST")
+        #expect(eastern.location(at: spring) == "EDT")
+    }
+
+    @Test func placesAndFixedZonesKeepTheirLabel() {
+        for entry in [clock("New York, America", "America/New_York"), clock("GMT", "Etc/GMT"),
+                      clock("UTC", "Etc/UTC"), clock("HST", "Pacific/Honolulu"), clock("UTC-5", "GMT-0500")] {
+            #expect(entry.location(at: winter) == entry.city)
+            #expect(entry.location(at: summer) == entry.city)
+            #expect(entry.location == entry.city)
+        }
+    }
+
+    @Test func eitherAbbreviationFindsThePairFirst() {
+        for (query, title) in [("est", "EST/EDT"), ("EDT", "EST/EDT"), ("cst", "CST/CDT"), ("bst", "GMT/BST"),
+                               ("cest", "CET/CEST"), ("gmt", "GMT"), ("est/edt", "EST/EDT")] {
+            #expect(TimeZoneSearchIndex.results(for: query).first?.title == title)
+        }
     }
 }
