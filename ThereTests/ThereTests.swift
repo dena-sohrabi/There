@@ -5,6 +5,7 @@
 //  Created by Dena Sohrabi on 9/2/24.
 //
 
+import AppKit
 import Foundation
 import Testing
 @testable import There
@@ -96,6 +97,11 @@ struct ClockReadingTests {
         let otherSide = ClockReading(entry: clock("Etc/GMT+12"), date: noon, localTimeZone: TimeZone(secondsFromGMT: 14 * 3600)!)
         #expect(otherSide.differentDay)
         #expect(otherSide.minutes == -1560)
+    }
+
+    @Test(arguments: DayPeriod.allCases)
+    func everyDayPeriodHasABadge(period: DayPeriod) {
+        #expect(NSImage(named: period.rawValue) != nil)
     }
 
     @Test func invalidZoneIsNotPresentedAsLocalTime() {
